@@ -1,0 +1,75 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'com.winlator'
+    compileSdk 35
+
+    defaultConfig {
+        resourceConfigurations += ['en', 'iw', 'pt', 'ru']
+        // NOTE: the Java package stays com.winlator (JNI symbols), but the installed
+        // application id is com.windroid - same length, so the prebuilt rootfs can be
+        // patched byte-for-byte (see tools/rebrand_assets.py).
+        applicationId 'com.windroid'
+        minSdkVersion 26
+        // targetSdk 28 is required: Wine/Box64 binaries are executed from the app data dir.
+        targetSdkVersion 28
+        versionCode 1
+        versionName "0.1.0-alpha.1"
+    }
+
+    signingConfigs {
+        release {
+            def ks = System.getenv('WINDROID_KEYSTORE')
+            if (ks != null && file(ks).exists()) {
+                storeFile file(ks)
+                storePassword System.getenv('WINDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('WINDROID_KEY_ALIAS')
+                keyPassword System.getenv('WINDROID_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            signingConfig System.getenv('WINDROID_KEYSTORE') != null ? signingConfigs.release : signingConfigs.debug
+
+            ndk {
+                abiFilters 'arm64-v8a'
+            }
+        }
+        debug {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+
+            ndk {
+                abiFilters 'arm64-v8a'
+            }
+        }
+    }
+
+    lintOptions {
+        checkReleaseBuilds false
+    }
+
+    ndkVersion '24.0.8215888'
+
+    externalNativeBuild {
+        cmake {
+            version '3.22.1'
+            path 'src/main/cpp/CMakeLists.txt'
+        }
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    implementation 'androidx.appcompat:appcompat:1.4.0'
+    implementation 'androidx.preference:preference:1.2.1'
+    implementation 'com.google.android.material:material:1.4.0'
+    implementation 'com.github.luben:zstd-jni:1.5.2-3@aar'
+    implementation 'org.tukaani:xz:1.12'
+    implementation 'org.apache.commons:commons-compress:1.28.0'
+    implementation 'androidx.lifecycle:lifecycle-process:2.5.1'
+}

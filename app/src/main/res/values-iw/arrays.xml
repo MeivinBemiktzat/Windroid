@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="binding_type_entries">
+        <item>מקלדת</item>
+        <item>עכבר</item>
+        <item>בקר משחק</item>
+    </string-array>
+    <string-array name="dinput_mapper_type_entries">
+        <item>רגיל</item>
+        <item>XInput</item>
+    </string-array>
+    <string-array name="midi_channel_entries">
+        <item>ערוץ 1</item>
+        <item>תופים (ערוץ 10)</item>
+    </string-array>
+</resources>

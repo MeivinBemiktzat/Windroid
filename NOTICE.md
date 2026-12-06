@@ -1,0 +1,27 @@
+# NOTICE
+
+Windroid is a modified version of **Winlator** (https://github.com/brunodev85/winlator,
+app sources: https://github.com/brunodev85/winlator-app, version 11.2), Copyright (c) brunodev85,
+licensed under the GNU Lesser General Public License v2.1. Windroid is distributed under the same license
+(see `LICENSE`). The complete corresponding source code is this repository.
+
+## Changes made in Windroid (2026-12)
+* Application id changed to `com.windroid`; app name, launcher icon and logo replaced.
+* Bundled runtime archives (`app/src/main/assets/**/*.tzst`) patched so the hard-coded prefix
+  `/data/data/com.winlator` becomes `/data/data/com.windroid` (`tools/rebrand_assets.py`);
+  a compiled `he_IL.utf8` glibc locale was added to `rootfs.tzst`.
+* Native sources (`gladio.h`, `vortek.h`, `winlator.h`) and `AppUtils.java` updated for the new prefix.
+* New `LaunchActivity`: opens Windows executables/installers from other apps and from pinned shortcuts,
+  creates a default container automatically.
+* New `windroid/HomeShortcuts`: pins programs to the Android home screen.
+* "Add to home screen" entries in the Shortcuts and container file-manager menus.
+* `XServerDisplayActivity.exit()` closes like a regular app when started standalone.
+* Hebrew translation (`res/values-iw`) and Hebrew in the language selector / Wine locale.
+* FileProvider authority derived from the application id; release signing configuration; CI workflow.
+
+The Java package name `com.winlator` was intentionally kept for compatibility with the native (JNI) code.
+"Winlator" is the name of the original project; Windroid is not affiliated with or endorsed by it.
+
+## Third-party components (bundled binaries)
+Wine (LGPL-2.1+), Box64 (MIT), Mesa (MIT), DXVK (zlib), VKD3D-Proton/VKD3D (LGPL-2.1),
+CNC DDraw (MIT), glibc (LGPL-2.1+), PulseAudio (LGPL-2.1+) and others as shipped by Winlator.
