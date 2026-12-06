@@ -14,21 +14,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+        id: checkout
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
+        id: java
         with:
           distribution: temurin
           java-version: '21'
 
-      - uses: android-actions/setup-android@v3
-
+      # The runner image ships the Android SDK; only add what this project needs.
       - name: Install NDK and CMake
+        id: sdk
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "ndk;24.0.8215888" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM="$(command -v sdkmanager)"
+          echo "sdkmanager: $SDKM  ANDROID_HOME=$ANDROID_HOME"
+          (yes 2>/dev/null | "$SDKM" --licenses > /dev/null) || true
+          "$SDKM" "ndk;24.0.8215888" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0" > sdk.log 2>&1 || {
+            msg=$(tail -n 25 sdk.log | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g'); echo "::error title=sdkmanager failed::$msg"; exit 1; }
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
 
       - name: Select signing key
+        id: signing
         env:
           KEYSTORE_B64: ${{ secrets.WINDROID_KEYSTORE_B64 }}
           KEYSTORE_PASSWORD: ${{ secrets.WINDROID_KEYSTORE_PASSWORD }}
@@ -52,9 +60,13 @@ jobs:
           fi
 
       - name: Build release APK
+        id: gradle
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          ./gradlew assembleRelease --no-daemon --stacktrace > gradle.log 2>&1 || {
+            msg=$(grep -E "FAILURE|What went wrong|error:|Error|> " gradle.log | head -n 30 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
+            echo "::error title=Gradle build failed::$msg"; tail -n 200 gradle.log; exit 1; }
+          tail -n 20 gradle.log
 
       - name: Collect APK
         id: apk
@@ -65,12 +77,14 @@ jobs:
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
+        id: artifact
         with:
           name: Windroid-${{ steps.apk.outputs.version }}
           path: dist/*
 
       - name: Publish GitHub release
+        id: release
         if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/claude/')
         uses: softprops/action-gh-release@v2
         with:
@@ -82,3 +96,8 @@ jobs:
           files: |
             dist/*.apk
             dist/SHA256SUMS.txt
+
+      - name: Report failed step
+        if: failure()
+        run: |
+          echo "::error title=Step outcomes::checkout=${{ steps.checkout.outcome }} java=${{ steps.java.outcome }} sdk=${{ steps.sdk.outcome }} signing=${{ steps.signing.outcome }} gradle=${{ steps.gradle.outcome }} apk=${{ steps.apk.outcome }} artifact=${{ steps.artifact.outcome }} release=${{ steps.release.outcome }}"
