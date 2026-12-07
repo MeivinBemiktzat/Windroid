@@ -30,7 +30,10 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SelectObject(dc, uifont); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, RGB(255, 255, 255));
         TextOutW(dc, 40, 50, L"Windroid GDI \x05E9\x05DC\x05D5\x05DD", 17);
         EndPaint(hwnd, &ps); lg("WM_PAINT"); return 0; }
-    case WM_KEYDOWN: snprintf(b, sizeof b, "WM_KEYDOWN vk=%u", (unsigned)wp); lg(b); return 0;
+    case WM_KEYDOWN: snprintf(b, sizeof b, "WM_KEYDOWN vk=%u scan=%u", (unsigned)wp, (unsigned)((lp >> 16) & 0x1ff)); lg(b); return 0;
+    case WM_KEYUP: case WM_SYSKEYDOWN: case WM_SYSKEYUP:
+        snprintf(b, sizeof b, "KEYMSG %04x vk=%u scan=%u", msg, (unsigned)wp, (unsigned)((lp >> 16) & 0x1ff)); lg(b);
+        return DefWindowProcW(hwnd, msg, wp, lp);
     case WM_CHAR: snprintf(b, sizeof b, "WM_CHAR ch=%u", (unsigned)wp); lg(b); return 0;
     case WM_LBUTTONDOWN: snprintf(b, sizeof b, "WM_LBUTTONDOWN x=%d y=%d", LOWORD(lp), HIWORD(lp)); lg(b); return 0;
     case WM_RBUTTONDOWN: lg("WM_RBUTTONDOWN"); return 0;
