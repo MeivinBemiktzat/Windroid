@@ -44,11 +44,21 @@ rm -f "$C/wdgui.log"
 for i in $(seq 1 600); do grep -q WM_PAINT "$C/wdgui.log" 2>/dev/null && break; sleep 1; done
 sleep 3
 export DISPLAY=:0
-xdotool mousemove 60 80 click 1; sleep 1
-xdotool key a; sleep 0.5; xdotool key F5; sleep 1
-xdotool mousemove 100 160 click 1; sleep 1
-xdotool mousemove 200 80 click 3; sleep 1
-xdotool click 4; sleep 3
+# Send each input, wait for the program to log it; retry a few times (timing differs per host).
+send() { # <expected log text> <xdotool args...>
+  local ev=$1; shift
+  for try in 1 2 3; do
+    xdotool "$@"
+    for i in $(seq 1 20); do grep -q "$ev" "$C/wdgui.log" 2>/dev/null && return 0; sleep 0.5; done
+  done
+}
+send LBUTTONDOWN mousemove 60 80 click 1
+send "KEYDOWN vk=65" key a
+send "KEYDOWN vk=116" key F5
+send BUTTON_CLICKED mousemove 100 160 click 1
+send RBUTTONDOWN mousemove 200 80 click 3
+send MOUSEWHEEL click 4
+sleep 1
 import -window root "$OUT/wdgui-x64.png" 2>/dev/null || true
 cp "$C/wdgui.log" "$OUT/wdgui.log" 2>/dev/null || true
 for ev in WINDOW_CREATED WM_PAINT LBUTTONDOWN "KEYDOWN vk=65" "KEYDOWN vk=116" BUTTON_CLICKED RBUTTONDOWN MOUSEWHEEL; do
