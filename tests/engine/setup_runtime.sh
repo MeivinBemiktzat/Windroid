@@ -34,6 +34,7 @@ for src, dst in (("x86_64-windows", "system32"), ("i386-windows", "syswow64")):
         os.symlink(target, link)
 PY
 rm -rf "$R/home/xuser"; ln -s xuser-1 "$R/home/xuser"   # ContainerManager.activateContainer()
+zstd -dc "$A/rootfs_patches.tzst" | tar -x --keep-directory-symlink --no-same-owner -C "$R"  # applyGeneralPatches() on launch: winhandler.exe etc. into the active environment
 # Isolated drives, as WineUtils.createDosdevicesSymlinks does for Windroid programs.
 D=$E/.wine/dosdevices; mkdir -p "$D"; rm -f "$D"/?:
 ln -s ../drive_c "$D/c:"

@@ -1,6 +1,0 @@
-com.windroid.stub-pngs-0 /home/user/Windroid/stub/build/generated/res/pngs/debug
-com.windroid.stub-mergeDebugResources-1 /home/user/Windroid/stub/build/intermediates/incremental/debug/mergeDebugResources/merged.dir
-com.windroid.stub-mergeDebugResources-2 /home/user/Windroid/stub/build/intermediates/incremental/debug/mergeDebugResources/stripped.dir
-com.windroid.stub-debug-3 /home/user/Windroid/stub/build/intermediates/merged_res/debug/mergeDebugResources
-com.windroid.stub-debug-4 /home/user/Windroid/stub/src/debug/res
-com.windroid.stub-main-5 /home/user/Windroid/stub/src/main/res

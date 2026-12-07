@@ -13,3 +13,4 @@
 *.hprof
 /tests/exe/out/
 .kotlin/
+/stub/build/

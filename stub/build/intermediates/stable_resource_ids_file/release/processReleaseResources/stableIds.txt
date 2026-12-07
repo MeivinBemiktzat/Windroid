@@ -1,1 +1,0 @@
-com.windroid.app.ptemplate000000:mipmap/ic_launcher = 0x7f010000

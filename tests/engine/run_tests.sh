@@ -13,6 +13,9 @@ echo "== display + shared-memory server (stand-ins for the app's X server and Sy
 Xvfb :0 -screen 0 1280x720x24 -extension MIT-SHM > "$OUT/xvfb.log" 2>&1 &
 python3 "$HERE/shmserver.py" "$ANDROID_SYSVSHM_SERVER" > "$OUT/shm.log" 2>&1 &
 sleep 2
+# The engine's libxcb is built to reach the X server where the app's own X server listens:
+# <rootfs>/tmp/.X11-unix/X0. Point that path at Xvfb's socket.
+mkdir -p "$R/tmp/.X11-unix"; ln -sf /tmp/.X11-unix/X0 "$R/tmp/.X11-unix/X0"
 
 echo "== registry defaults"
 cp "$REPO/runtime/reg/windroid-defaults.reg" "$C/windroid-defaults.reg"
@@ -36,7 +39,8 @@ grep -q HIDDEN "$OUT/isolation.log" && echo "PASS isolation.z_drive" || { echo "
 
 echo "== GUI + input test (x64), Wine desktop 'windroid' as the app runs it"
 rm -f "$C/wdgui.log"
-( cd "$C/wdtests/x64" && WDGUI_NOTIMEOUT=1 timeout 900 bash -c "source '$HERE/env.sh'; wine explorer /desktop=windroid,1280x720 wdgui.exe" ) > "$OUT/wdgui.out" 2>&1 &
+# Same command line XServerDisplayActivity builds for a program: desktop + winhandler + full DOS path.
+( WDGUI_NOTIMEOUT=1 timeout 900 bash -c "source '$HERE/env.sh'; wine explorer /desktop=windroid,1280x720 'C:\\windows\\winhandler.exe' 'C:\\wdtests\\x64\\wdgui.exe'" ) > "$OUT/wdgui.out" 2>&1 &
 for i in $(seq 1 600); do grep -q WM_PAINT "$C/wdgui.log" 2>/dev/null && break; sleep 1; done
 sleep 3
 export DISPLAY=:0
