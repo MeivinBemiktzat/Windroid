@@ -16,6 +16,9 @@ sleep 2
 # The engine's libxcb is built to reach the X server where the app's own X server listens:
 # <rootfs>/tmp/.X11-unix/X0. Point that path at Xvfb's socket.
 mkdir -p "$R/tmp/.X11-unix"; ln -sf /tmp/.X11-unix/X0 "$R/tmp/.X11-unix/X0"
+# A full US keymap before Wine reads it (Wine caches the keymap; keys xdotool maps later are unknown to it).
+DISPLAY=:0 setxkbmap us 2>/dev/null || true
+DISPLAY=:0 xmodmap -pke 2>/dev/null | grep -E " (F5|a) " > "$OUT/keymap.txt" || true
 
 echo "== registry defaults"
 cp "$REPO/runtime/reg/windroid-defaults.reg" "$C/windroid-defaults.reg"
@@ -62,8 +65,10 @@ sleep 1
 import -window root "$OUT/wdgui-x64.png" 2>/dev/null || true
 cp "$C/wdgui.log" "$OUT/wdgui.log" 2>/dev/null || true
 for ev in WINDOW_CREATED WM_PAINT LBUTTONDOWN "KEYDOWN vk=65" "KEYDOWN vk=116" BUTTON_CLICKED RBUTTONDOWN MOUSEWHEEL; do
-  grep -q "$ev" "$OUT/wdgui.log" 2>/dev/null && echo "PASS gui.$ev" || { echo "FAIL gui.$ev"; FAIL=1; }
+  grep -q "$ev" "$OUT/wdgui.log" 2>/dev/null && echo "PASS gui.$ev" || { echo "FAIL gui.$ev"; FAIL=1; GUIFAIL=1; }
 done
+[ -n "${GUIFAIL:-}" ] && { echo "-- wdgui.log:"; tr -d '\r' < "$OUT/wdgui.log"; echo "-- keymap:"; cat "$OUT/keymap.txt"; } | sed 's/^/   /'
+
 xdotool key alt+F4 2>/dev/null; sleep 2
 pkill -f "wine" 2>/dev/null; pkill Xvfb 2>/dev/null; pkill -f shmserver.py 2>/dev/null
 echo "== result: $([ $FAIL -eq 0 ] && echo ALL PASSED || echo FAILURES)"
