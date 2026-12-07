@@ -1,0 +1,60 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<!--
+3    Template manifest. WINDROID_STUB_LABEL_PLACEHOLDER is a literal string on purpose: the
+4    on-device StubApkBuilder replaces it in the compiled binary manifest with the program name.
+5-->
+6<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+7    package="com.windroid.app.ptemplate000000"
+8    android:versionCode="1"
+9    android:versionName="1.0" >
+10
+11    <uses-sdk
+12        android:minSdkVersion="26"
+13        android:targetSdkVersion="28" />
+14
+15    <queries>
+15-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:8:5-10:15
+16        <package android:name="com.windroid" />
+16-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:9:9-48
+16-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:9:18-45
+17    </queries>
+18
+19    <application
+19-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:12:5-30:19
+20        android:allowBackup="false"
+20-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:13:9-36
+21        android:extractNativeLibs="false"
+22        android:icon="@mipmap/ic_launcher"
+22-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:14:9-43
+23        android:label="WINDROID_STUB_LABEL_PLACEHOLDER" >
+23-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:15:9-56
+24        <activity
+24-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:17:9-29:20
+25            android:name="com.windroid.stub.LaunchActivity"
+25-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:18:13-60
+26            android:excludeFromRecents="true"
+26-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:20:13-46
+27            android:exported="true"
+27-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:19:13-36
+28            android:icon="@mipmap/ic_launcher"
+28-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:22:13-47
+29            android:label="WINDROID_STUB_LABEL_PLACEHOLDER"
+29-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:23:13-60
+30            android:noHistory="true"
+30-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:21:13-37
+31            android:theme="@android:style/Theme.Translucent.NoTitleBar" >
+31-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:24:13-72
+32            <intent-filter>
+32-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:25:13-28:29
+33                <action android:name="android.intent.action.MAIN" />
+33-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:26:17-69
+33-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:26:25-66
+34
+35                <category android:name="android.intent.category.LAUNCHER" />
+35-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:27:17-77
+35-->/home/user/Windroid/stub/src/main/AndroidManifest.xml:27:27-74
+36            </intent-filter>
+37        </activity>
+38    </application>
+39
+40</manifest>

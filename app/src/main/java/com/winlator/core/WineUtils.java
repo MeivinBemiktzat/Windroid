@@ -27,7 +27,21 @@ public abstract class WineUtils {
         if (files != null) for (File file : files) if (file.getName().matches("[a-z]:")) file.delete();
 
         FileUtils.symlink("../drive_c", dosdevicesPath+"/c:");
-        FileUtils.symlink("../../../../", dosdevicesPath+"/z:");
+        if (container.getExtra("windroidProgramId").isEmpty()) {
+            FileUtils.symlink("../../../../", dosdevicesPath+"/z:");
+        }
+        else {
+            // Windroid program environment: Z: does not expose the runtime's root filesystem, only the
+            // two per-environment folders Wine/DXVK reach through Z:\home\xuser (cache and config).
+            File homeOnZ = new File(rootDir, ".wine/drive_z/home/"+RootFS.USER);
+            homeOnZ.mkdirs();
+            for (String name : new String[]{".cache", ".config"}) {
+                File target = new File(rootDir, name);
+                target.mkdirs();
+                FileUtils.symlink(target.getAbsolutePath(), new File(homeOnZ, name).getPath());
+            }
+            FileUtils.symlink("../drive_z", dosdevicesPath+"/z:");
+        }
 
         if (addDriveCDRom) {
             File driveX = new File(rootDir, ".wine/drive_x");

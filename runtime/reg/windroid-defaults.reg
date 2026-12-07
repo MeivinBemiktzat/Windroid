@@ -1,0 +1,47 @@
+REGEDIT4
+
+; Windroid defaults: modern light theme, no Wine taskbar, Hebrew-capable fonts.
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\ThemeManager]
+"ThemeActive"="1"
+"DllName"="C:\\windows\\resources\\themes\\light\\light.msstyles"
+"ColorName"="NormalColor"
+"SizeName"="NormalSize"
+
+[HKEY_CURRENT_USER\Software\Wine\Explorer\Desktops\nogui]
+"EnableShell"=dword:00000000
+
+[HKEY_CURRENT_USER\Software\Wine\Explorer\Desktops\Default]
+"EnableShell"=dword:00000000
+
+[HKEY_CURRENT_USER\Software\Wine\Fonts\Replacements]
+"Arial"="Liberation Sans"
+"Arial Hebrew"="Liberation Sans"
+"Helvetica"="Liberation Sans"
+"Times New Roman"="Liberation Serif"
+"Times"="Liberation Serif"
+"Courier New"="Liberation Mono"
+"David"="Liberation Serif"
+"FrankRuehl"="Liberation Serif"
+"Narkisim"="Liberation Serif"
+"Miriam"="Liberation Sans"
+"Miriam Fixed"="Liberation Mono"
+"Levenim MT"="Liberation Sans"
+"Gisha"="Liberation Sans"
+"Aharoni"="Liberation Sans"
+"Segoe UI"="Liberation Sans"
+"Calibri"="Liberation Sans"
+"Verdana"="Liberation Sans"
+"Consolas"="Liberation Mono"
+
+[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\FontLink\SystemLink]
+"Tahoma"=hex(7):4e,6f,74,6f,53,61,6e,73,48,65,62,72,65,77,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4e,6f,74,6f,20,53,61,6e,73,20,48,65,62,72,65,77,00,4c,69,62,65,72,61,74,69,6f,6e,53,61,6e,73,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4c,69,62,65,72,61,74,69,6f,6e,20,53,61,6e,73,00,00
+"Tahoma Bold"=hex(7):4e,6f,74,6f,53,61,6e,73,48,65,62,72,65,77,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4e,6f,74,6f,20,53,61,6e,73,20,48,65,62,72,65,77,00,4c,69,62,65,72,61,74,69,6f,6e,53,61,6e,73,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4c,69,62,65,72,61,74,69,6f,6e,20,53,61,6e,73,00,00
+"MS Shell Dlg"=hex(7):4e,6f,74,6f,53,61,6e,73,48,65,62,72,65,77,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4e,6f,74,6f,20,53,61,6e,73,20,48,65,62,72,65,77,00,4c,69,62,65,72,61,74,69,6f,6e,53,61,6e,73,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4c,69,62,65,72,61,74,69,6f,6e,20,53,61,6e,73,00,00
+"MS Shell Dlg 2"=hex(7):4e,6f,74,6f,53,61,6e,73,48,65,62,72,65,77,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4e,6f,74,6f,20,53,61,6e,73,20,48,65,62,72,65,77,00,4c,69,62,65,72,61,74,69,6f,6e,53,61,6e,73,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4c,69,62,65,72,61,74,69,6f,6e,20,53,61,6e,73,00,00
+"Microsoft Sans Serif"=hex(7):4e,6f,74,6f,53,61,6e,73,48,65,62,72,65,77,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4e,6f,74,6f,20,53,61,6e,73,20,48,65,62,72,65,77,00,4c,69,62,65,72,61,74,69,6f,6e,53,61,6e,73,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4c,69,62,65,72,61,74,69,6f,6e,20,53,61,6e,73,00,00
+"MS Sans Serif"=hex(7):4e,6f,74,6f,53,61,6e,73,48,65,62,72,65,77,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4e,6f,74,6f,20,53,61,6e,73,20,48,65,62,72,65,77,00,4c,69,62,65,72,61,74,69,6f,6e,53,61,6e,73,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4c,69,62,65,72,61,74,69,6f,6e,20,53,61,6e,73,00,00
+"Segoe UI"=hex(7):4e,6f,74,6f,53,61,6e,73,48,65,62,72,65,77,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4e,6f,74,6f,20,53,61,6e,73,20,48,65,62,72,65,77,00,4c,69,62,65,72,61,74,69,6f,6e,53,61,6e,73,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4c,69,62,65,72,61,74,69,6f,6e,20,53,61,6e,73,00,00
+"Liberation Sans"=hex(7):4e,6f,74,6f,53,61,6e,73,48,65,62,72,65,77,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4e,6f,74,6f,20,53,61,6e,73,20,48,65,62,72,65,77,00,4c,69,62,65,72,61,74,69,6f,6e,53,61,6e,73,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4c,69,62,65,72,61,74,69,6f,6e,20,53,61,6e,73,00,00
+"Liberation Serif"=hex(7):4e,6f,74,6f,53,61,6e,73,48,65,62,72,65,77,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4e,6f,74,6f,20,53,61,6e,73,20,48,65,62,72,65,77,00,4c,69,62,65,72,61,74,69,6f,6e,53,61,6e,73,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4c,69,62,65,72,61,74,69,6f,6e,20,53,61,6e,73,00,00
+"Liberation Mono"=hex(7):4e,6f,74,6f,53,61,6e,73,48,65,62,72,65,77,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4e,6f,74,6f,20,53,61,6e,73,20,48,65,62,72,65,77,00,4c,69,62,65,72,61,74,69,6f,6e,53,61,6e,73,2d,52,65,67,75,6c,61,72,2e,74,74,66,2c,4c,69,62,65,72,61,74,69,6f,6e,20,53,61,6e,73,00,00
+

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Template manifest. WINDROID_STUB_LABEL_PLACEHOLDER is a literal string on purpose: the
+    on-device StubApkBuilder replaces it in the compiled binary manifest with the program name.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.windroid.app.ptemplate000000"
+    android:versionCode="1"
+    android:versionName="1.0" >
+
+    <uses-sdk
+        android:minSdkVersion="26"
+        android:targetSdkVersion="28" />
+
+    <queries>
+        <package android:name="com.windroid" />
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:debuggable="true"
+        android:extractNativeLibs="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="WINDROID_STUB_LABEL_PLACEHOLDER" >
+        <activity
+            android:name="com.windroid.stub.LaunchActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="WINDROID_STUB_LABEL_PLACEHOLDER"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" >
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

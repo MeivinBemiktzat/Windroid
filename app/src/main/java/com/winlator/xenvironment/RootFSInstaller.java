@@ -44,35 +44,45 @@ public abstract class RootFSInstaller {
         }
     }
 
+    /** Windroid: progress (0..100) of a headless install. */
+    public interface ProgressListener {
+        void onProgress(int percent);
+    }
+
+    /**
+     * Windroid: installs the bundled runtime (rootfs.tzst) without any UI; blocking, call off the main thread.
+     * Everything comes from the APK's assets - no network access.
+     */
+    public static boolean installBlocking(Context context, ProgressListener listener) {
+        RootFS rootFS = RootFS.find(context);
+        final File rootDir = rootFS.getRootDir();
+        SettingsFragment.resetPreferenceVersions(context);
+        clearRootDir(rootDir);
+
+        final long contentLength = TarCompressorUtils.getContentLength(TarCompressorUtils.Type.ZSTD, context, FILENAME, rootDir);
+        AtomicLong totalSizeRef = new AtomicLong();
+        boolean success = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, FILENAME, rootDir, (file, size) -> {
+            if (size > 0 && listener != null && contentLength > 0) {
+                long totalSize = totalSizeRef.addAndGet(size);
+                listener.onProgress((int)(((float)totalSize / contentLength) * 100));
+            }
+            return file;
+        });
+
+        if (success) {
+            rootFS.createRFSVersionFile(LATEST_VERSION);
+            resetContainerRFSVersions(context);
+        }
+        return success;
+    }
+
     public static void install(final MainActivity activity) {
         AppUtils.keepScreenOn(activity);
-        RootFS rootFS = RootFS.find(activity);
-        final File rootDir = rootFS.getRootDir();
-
-        SettingsFragment.resetPreferenceVersions(activity);
-
         final DownloadProgressDialog dialog = new DownloadProgressDialog(activity);
         dialog.show(R.string.installing_system_files);
         Executors.newSingleThreadExecutor().execute(() -> {
-            clearRootDir(rootDir);
-            final long contentLength = TarCompressorUtils.getContentLength(TarCompressorUtils.Type.ZSTD, activity, FILENAME, rootDir);
-            AtomicLong totalSizeRef = new AtomicLong();
-
-            boolean success = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, activity, FILENAME, rootDir, (file, size) -> {
-                if (size > 0) {
-                    long totalSize = totalSizeRef.addAndGet(size);
-                    final int progress = (int)(((float)totalSize / contentLength) * 100);
-                    activity.runOnUiThread(() -> dialog.setProgress(progress));
-                }
-                return file;
-            });
-
-            if (success) {
-                rootFS.createRFSVersionFile(LATEST_VERSION);
-                resetContainerRFSVersions(activity);
-            }
-            else AppUtils.showToast(activity, R.string.unable_to_install_system_files);
-
+            boolean success = installBlocking(activity, (progress) -> activity.runOnUiThread(() -> dialog.setProgress(progress)));
+            if (!success) AppUtils.showToast(activity, R.string.unable_to_install_system_files);
             dialog.closeOnUiThread();
         });
     }

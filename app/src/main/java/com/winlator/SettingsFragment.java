@@ -501,7 +501,7 @@ public class SettingsFragment extends Fragment {
         }
     }
 
-    public static void resetPreferenceVersions(AppCompatActivity activity) {
+    public static void resetPreferenceVersions(android.content.Context activity) {
         SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(activity);
         SharedPreferences.Editor editor = preferences.edit();
         editor.putString("box64_version", DefaultVersion.BOX64);

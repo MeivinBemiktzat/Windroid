@@ -1,0 +1,270 @@
+package com.windroid.programs
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import com.windroid.core.DeviceInfo
+import com.winlator.LaunchActivity
+import com.winlator.XServerDisplayActivity
+import com.winlator.container.Container
+import com.winlator.container.ContainerManager
+import com.winlator.container.DXWrappers
+import com.winlator.core.WineThemeManager
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+
+/**
+ * Adds, launches and removes programs. Every program gets its own Wine environment
+ * (a separate prefix with its own registry, settings and C: drive); the program's files are copied
+ * into C:\Programs\<name>\ of that environment, so the original is never modified.
+ *
+ * Separation note: environments are separate folders and Z: does not expose the runtime's root,
+ * but all programs run under Windroid's single Android user id. This is NOT a security sandbox.
+ */
+class ProgramManager(private val context: Context) {
+    val repository = ProgramRepository(File(context.filesDir, "programs"))
+
+    /** A file or folder the user selected (Storage Access Framework URI, or a local file). */
+    sealed class Source {
+        data class SingleFile(val uri: Uri) : Source()
+        /** A whole folder (portable programs need their DLLs/data files); [exeRelativePath] uses '/'. */
+        data class Folder(val treeUri: Uri, val exeRelativePath: String) : Source()
+        data class LocalFile(val file: File) : Source()
+        data class LocalFolder(val dir: File, val exeRelativePath: String) : Source()
+    }
+
+    class AddException(val reason: Reason, cause: Throwable? = null) : Exception(reason.name, cause) {
+        enum class Reason { NOT_A_PROGRAM, NO_SPACE, COPY_FAILED, ENVIRONMENT_FAILED }
+    }
+
+    // ------------------------------------------------------------------ analysis
+
+    /** Reads the selected executable into a temp file and analyses it (no changes anywhere). */
+    fun analyze(source: Source): Pair<PeInfo, String> {
+        val name = displayName(source)
+        val info = when (source) {
+            is Source.LocalFile -> PeAnalyzer.analyze(source.file)
+            is Source.LocalFolder -> PeAnalyzer.analyze(File(source.dir, source.exeRelativePath))
+            is Source.SingleFile, is Source.Folder -> {
+                val uri = if (source is Source.SingleFile) source.uri else childUri((source as Source.Folder).treeUri, source.exeRelativePath)
+                val tmp = File.createTempFile("analyze", ".bin", context.cacheDir)
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                        ?: throw IOException("cannot open")
+                    PeAnalyzer.analyze(tmp)
+                } finally {
+                    tmp.delete()
+                }
+            }
+        }
+        return info to name
+    }
+
+    fun displayName(source: Source): String = when (source) {
+        is Source.LocalFile -> source.file.name
+        is Source.LocalFolder -> source.exeRelativePath.substringAfterLast('/')
+        is Source.Folder -> source.exeRelativePath.substringAfterLast('/')
+        is Source.SingleFile -> queryName(source.uri) ?: source.uri.lastPathSegment?.substringAfterLast('/') ?: "program.exe"
+    }
+
+    fun decodeIcon(info: PeInfo): Bitmap? = info.iconIco?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+
+    // ------------------------------------------------------------------ adding
+
+    /** Blocking: creates the program's environment and copies its files. [onProgress] gets 0..100. */
+    fun add(source: Source, info: PeInfo, name: String, icon: Bitmap?, onProgress: (Int) -> Unit = {}): Program {
+        if (!info.isRunnable) throw AddException(AddException.Reason.NOT_A_PROGRAM)
+        val id = Program.newId()
+        val safeName = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "Program" }.take(60)
+        onProgress(2)
+
+        val manager = ContainerManager(context)
+        val data = JSONObject().apply {
+            put("name", "Windroid: $name")
+            put("drives", "")
+            put("screenSize", "native")
+            put("desktopTheme", "${WineThemeManager.Theme.LIGHT},${WineThemeManager.BackgroundType.COLOR},#f4f6fa")
+        }
+        val container = manager.createContainer(data) ?: throw AddException(AddException.Reason.ENVIRONMENT_FAILED)
+        container.putExtra("windroidProgramId", id)
+        container.saveData()
+        onProgress(40)
+
+        try {
+            val programDir = File(container.rootDir, ".wine/drive_c/Programs/$safeName")
+            programDir.mkdirs()
+            val exeName: String
+            when (source) {
+                is Source.SingleFile -> {
+                    exeName = sanitize(displayName(source))
+                    copyUri(source.uri, File(programDir, exeName))
+                }
+                is Source.LocalFile -> {
+                    exeName = sanitize(source.file.name)
+                    source.file.copyTo(File(programDir, exeName), overwrite = true)
+                }
+                is Source.LocalFolder -> {
+                    exeName = source.exeRelativePath
+                    source.dir.copyRecursively(programDir, overwrite = true)
+                }
+                is Source.Folder -> {
+                    exeName = source.exeRelativePath
+                    copyTree(source.treeUri, DocumentsContract.getTreeDocumentId(source.treeUri), programDir) { onProgress(40 + it * 55 / 100) }
+                }
+            }
+            val exe = File(programDir, exeName)
+            if (!exe.isFile) throw AddException(AddException.Reason.COPY_FAILED)
+            onProgress(96)
+
+            val program = Program(
+                id = id,
+                name = name.trim().take(60),
+                windowsPath = "C:\\Programs\\$safeName\\" + exeName.replace('/', '\\'),
+                unixPath = exe.absolutePath,
+                originalName = displayName(source),
+                arch = info.arch,
+                isDotNet = info.isDotNet,
+                isConsole = info.subsystem == PeSubsystem.CONSOLE,
+                containerId = container.id,
+                addedAt = System.currentTimeMillis(),
+                publisher = info.companyName,
+                version = info.fileVersion,
+                sizeBytes = programDir.walkTopDown().filter { it.isFile }.sumOf { it.length() },
+                hebrewLocale = java.util.Locale.getDefault().language.let { it == "iw" || it == "he" },
+            )
+            repository.programDir(id).mkdirs()
+            icon?.let { bmp -> repository.iconFile(id).outputStream().use { Bitmap.createScaledBitmap(bmp, 192, 192, true).compress(Bitmap.CompressFormat.PNG, 100, it) } }
+            repository.put(program)
+            onProgress(100)
+            return program
+        } catch (e: Exception) {
+            manager.removeContainer(container)
+            if (e is AddException) throw e
+            val reason = if (e is IOException && e.message?.contains("ENOSPC") == true) AddException.Reason.NO_SPACE else AddException.Reason.COPY_FAILED
+            throw AddException(reason, e)
+        }
+    }
+
+    private fun sanitize(fileName: String) = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+
+    private fun copyUri(uri: Uri, dest: File) {
+        context.contentResolver.openInputStream(uri)?.use { input -> dest.outputStream().use { input.copyTo(it, 256 * 1024) } }
+            ?: throw IOException("cannot open $uri")
+    }
+
+    private fun copyTree(treeUri: Uri, documentId: String, dest: File, onProgress: (Int) -> Unit) {
+        val children = listChildren(treeUri, documentId)
+        children.forEachIndexed { index, child ->
+            val target = File(dest, sanitize(child.name))
+            if (child.isDirectory) {
+                target.mkdirs()
+                copyTree(treeUri, child.documentId, target) {}
+            } else {
+                copyUri(DocumentsContract.buildDocumentUriUsingTree(treeUri, child.documentId), target)
+            }
+            onProgress((index + 1) * 100 / maxOf(1, children.size))
+        }
+    }
+
+    data class DocChild(val documentId: String, val name: String, val isDirectory: Boolean, val size: Long, val modified: Long)
+
+    fun listChildren(treeUri: Uri, documentId: String): List<DocChild> {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+        )
+        val result = ArrayList<DocChild>()
+        context.contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                result += DocChild(
+                    documentId = c.getString(0),
+                    name = c.getString(1) ?: "?",
+                    isDirectory = c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR,
+                    size = if (c.isNull(3)) 0 else c.getLong(3),
+                    modified = if (c.isNull(4)) 0 else c.getLong(4),
+                )
+            }
+        }
+        return result
+    }
+
+    /** Resolves a '/'-separated path below a tree URI to a document URI. */
+    fun childUri(treeUri: Uri, relativePath: String): Uri {
+        var docId = DocumentsContract.getTreeDocumentId(treeUri)
+        for (part in relativePath.split('/').filter { it.isNotEmpty() }) {
+            docId = listChildren(treeUri, docId).firstOrNull { it.name == part }?.documentId ?: throw IOException("not found: $relativePath")
+        }
+        return DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+    }
+
+    private fun queryName(uri: Uri): String? = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
+
+    // ------------------------------------------------------------------ launching / removing
+
+    fun container(program: Program): Container? = ContainerManager(context).getContainerById(program.containerId)
+
+    /**
+     * Applies the program's settings to its environment and returns the intent that runs it in
+     * Windroid's display activity, in its own Android task (one window/recents entry per program).
+     */
+    fun launchIntent(program: Program, device: DeviceInfo): Intent? {
+        val manager = ContainerManager(context)
+        val container = manager.getContainerById(program.containerId) ?: return null
+        applySettings(program, container, device)
+        repository.update(program.id) { it.copy(lastLaunchedAt = System.currentTimeMillis(), launchCount = it.launchCount + 1) }
+
+        return Intent(context, XServerDisplayActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            data = Uri.parse("windroid://program/${program.id}")
+            putExtra("container_id", container.id)
+            putExtra("exec_path", program.unixPath)
+            if (program.arguments.isNotBlank()) putExtra(EXTRA_EXEC_ARGS, program.arguments)
+            putExtra(LaunchActivity.EXTRA_STANDALONE, true)
+            putExtra(EXTRA_PROGRAM_ID, program.id)
+            putExtra(EXTRA_PROGRAM_NAME, program.name)
+        }
+    }
+
+    private fun applySettings(program: Program, container: Container, device: DeviceInfo) {
+        container.setScreenSize(when {
+            program.screenSize != "native" -> program.screenSize
+            program.graphicsMode == GraphicsMode.LITE || device.tier == DeviceInfo.Tier.LOW -> "1024x576"
+            else -> "native"
+        })
+        container.setDXWrapper(when (program.graphicsMode) {
+            GraphicsMode.LITE -> DXWrappers.WINED3D
+            GraphicsMode.PERFORMANCE -> DXWrappers.DXVK
+            GraphicsMode.AUTO -> if (device.hasVulkan && device.tier != DeviceInfo.Tier.LOW) DXWrappers.DXVK else DXWrappers.WINED3D
+        })
+        val envVars = com.winlator.core.EnvVars(container.getEnvVars())
+        if (program.hebrewLocale) envVars.put("LC_ALL", "he_IL.UTF-8") else envVars.put("LC_ALL", "en_US.UTF-8")
+        container.setEnvVars(envVars.toString())
+        container.saveData()
+    }
+
+    fun remove(program: Program) {
+        ContainerManager(context).let { m -> m.getContainerById(program.containerId)?.let { m.removeContainer(it) } }
+        repository.remove(program.id)
+    }
+
+    /** Disk usage of the program's whole environment. */
+    fun environmentSize(program: Program): Long =
+        container(program)?.rootDir?.walkTopDown()?.onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }
+            ?.filter { it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) }?.sumOf { it.length() } ?: 0
+
+    companion object {
+        const val EXTRA_PROGRAM_ID = "windroid_program_id"
+        const val EXTRA_PROGRAM_NAME = "windroid_program_name"
+        const val EXTRA_EXEC_ARGS = "windroid_exec_args"
+    }
+}

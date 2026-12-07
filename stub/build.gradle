@@ -1,0 +1,43 @@
+// Template "launcher stub" APK. Windroid copies this APK into its own assets and, on the
+// device, rewrites the package name / label / icon per Windows program, re-signs it and
+// installs it so the program shows up in the app drawer as a real app.
+// Keep this module dependency-free: the smaller the template, the faster the on-device build.
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'com.windroid.stub'
+    compileSdk 35
+
+    defaultConfig {
+        // Template id; StubApkBuilder rewrites it to com.windroid.app.p<programId> on the device.
+        applicationId 'com.windroid.app.ptemplate000000'
+        minSdkVersion 26
+        targetSdkVersion 28
+        versionCode 1
+        versionName '1.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Signed with the debug key only so the build produces an installable APK;
+            // the on-device builder strips this signature and re-signs.
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    buildFeatures {
+        buildConfig false
+        resValues false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}

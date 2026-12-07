@@ -17,3 +17,5 @@
 #}
 
 -dontobfuscate
+# Windroid: apksig (signs program-launcher APKs on the device) reads its own classes reflectively.
+-keep class com.android.apksig.** { *; }

@@ -16,6 +16,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Windroid: program launcher APKs -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
     <application
         android:icon="@mipmap/ic_launcher"
         android:appCategory="productivity"
@@ -84,10 +88,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Windroid: the engine runs in its own process, so closing a program frees all of its
+             memory (the process exits) without touching the Windroid UI. -->
         <activity android:name="com.winlator.XServerDisplayActivity"
             android:exported="false"
+            android:process=":engine"
+            android:taskAffinity="com.windroid.engine"
             android:theme="@style/AppThemeFullscreenDark"
             android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
             android:launchMode="singleTask"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation"
             android:screenOrientation="sensorLandscape" />
@@ -105,6 +114,7 @@
         <!-- Needed for keep the container alive when in background or the device is locked. -->
         <service
             android:name="com.winlator.services.ForegroundService"
+            android:process=":engine"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback"
@@ -121,5 +131,10 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"/>
         </provider>
+
+        <!-- Windroid: program launcher APKs -->
+        <receiver
+            android:name="com.windroid.launcher.StubInstallReceiver"
+            android:exported="false" />
     </application>
 </manifest>

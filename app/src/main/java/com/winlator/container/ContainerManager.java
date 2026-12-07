@@ -95,7 +95,8 @@ public class ContainerManager {
         });
     }
 
-    private Container createContainer(JSONObject data) {
+    /** Blocking; Windroid calls it from a background thread. */
+    public Container createContainer(JSONObject data) {
         try {
             int id = maxContainerId + 1;
             data.put("id", id);
@@ -160,7 +161,7 @@ public class ContainerManager {
         containers.add(dstContainer);
     }
 
-    private void removeContainer(Container container) {
+    public void removeContainer(Container container) {
         if (FileUtils.delete(container.getRootDir())) containers.remove(container);
     }
 
@@ -240,7 +241,11 @@ public class ContainerManager {
         for (int i = 0; i < dlnames.length(); i++) {
             String dlname = dlnames.getString(i);
             File dstFile = new File(containerDir, ".wine/drive_c/windows/"+dstName+"/"+dlname);
-            FileUtils.copy(new File(srcDir, dlname), dstFile);
+            // Windroid: link instead of copy (~200 MB saved per environment). Writers replace the
+            // link rather than writing through it (see FileUtils.copy / TarCompressorUtils.extract).
+            File parent = dstFile.getParentFile();
+            if (parent != null && !parent.isDirectory()) parent.mkdirs();
+            FileUtils.symlink(new File(srcDir, dlname).getAbsolutePath(), dstFile.getAbsolutePath());
         }
     }
 

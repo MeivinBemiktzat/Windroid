@@ -1,0 +1,24 @@
+#include <winver.h>
+1 ICON "wdgui.ico"
+1 VERSIONINFO
+FILEVERSION 1,2,3,4
+PRODUCTVERSION 1,2,3,4
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Windroid Project"
+      VALUE "FileDescription", "Windroid GUI Test"
+      VALUE "FileVersion", "1.2.3.4"
+      VALUE "ProductName", "Windroid GUI Test"
+      VALUE "ProductVersion", "1.2.3.4"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

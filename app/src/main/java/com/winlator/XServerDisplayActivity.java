@@ -164,6 +164,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         navigationView.setNavigationItemSelectedListener(this);
 
         rootFS = RootFS.find(this);
+        com.windroid.engine.EngineSession.onStart(this, getIntent());
 
         if (!isGenerateWineprefix()) {
             ContainerManager containerManager = new ContainerManager(this);
@@ -434,6 +435,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         Intent intent = getIntent();
         if (intent.getBooleanExtra(LaunchActivity.EXTRA_STANDALONE, false)) {
             // Windroid: started from the home screen or a file manager - close like a regular app.
+            com.windroid.engine.EngineSession.onExit(this);
             ForegroundService.stopSession(this);
             finishAndRemoveTask();
             Runtime.getRuntime().exit(0);
@@ -478,6 +480,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             containerDataChanged = true;
         }
 
+        com.windroid.engine.PrefixDefaults.applyIfNeeded(container);
         WineStartMenuCreator.create(this, container);
         WineUtils.createDosdevicesSymlinks(container, true);
 
@@ -517,7 +520,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (container != null) {
             if (container.getHUDMode() == FrameRating.Mode.FULL.ordinal()) envVars.put("X11_WND_GPU_INFO", "1");
 
-            String desktopName = shortcut != null || getIntent().hasExtra("exec_path") ? "nogui" : "shell";
+            // Windroid: a desktop named "windroid" has no Wine taskbar (EnableShell=0, see PrefixDefaults).
+            String desktopName = shortcut != null || getIntent().hasExtra("exec_path") ? com.windroid.engine.PrefixDefaults.DESKTOP_NAME : "shell";
             String guestExecutable = "wine explorer /desktop="+desktopName+","+xServer.screenInfo+" "+getWineStartCommand();
             guestProgramLauncherComponent.setGuestExecutable(guestExecutable);
 
@@ -991,6 +995,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             }
             cmdArgs = "/dir "+StringUtils.escapeDOSPath(execDir)+" \""+filename+"\""+execArgs;
         }
+
+        String windroidArgs = getIntent().getStringExtra(com.windroid.programs.ProgramManager.EXTRA_EXEC_ARGS);
+        if (windroidArgs != null && !windroidArgs.trim().isEmpty() && !cmdArgs.isEmpty()) cmdArgs += " "+windroidArgs.trim();
 
         if (cmdArgs.isEmpty()) cmdArgs = "/dir C:\\windows \"wfm.exe\"";
 

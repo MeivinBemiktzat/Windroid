@@ -1,4 +1,6 @@
 apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 
 android {
     namespace 'com.winlator'
@@ -40,13 +42,31 @@ android {
             }
         }
         debug {
-            minifyEnabled true
+            minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
 
             ndk {
                 abiFilters 'arm64-v8a'
             }
         }
+    }
+
+    buildFeatures {
+        compose true
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
     }
 
     lintOptions {
@@ -65,6 +85,23 @@ android {
 
 dependencies {
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+    implementation 'androidx.documentfile:documentfile:1.0.1'
+
+    // Windroid UI (Kotlin + Jetpack Compose, Material 3)
+    implementation platform('androidx.compose:compose-bom:2024.09.03')
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-extended'
+    implementation 'androidx.compose.animation:animation'
+    implementation 'androidx.activity:activity-compose:1.9.2'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.6'
+    implementation 'androidx.navigation:navigation-compose:2.8.2'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
+    // On-device signing of the per-program launcher APKs (Apache-2.0)
+    implementation 'com.android.tools.build:apksig:8.4.2'
     implementation 'androidx.appcompat:appcompat:1.4.0'
     implementation 'androidx.preference:preference:1.2.1'
     implementation 'com.google.android.material:material:1.4.0'
@@ -73,3 +110,16 @@ dependencies {
     implementation 'org.apache.commons:commons-compress:1.28.0'
     implementation 'androidx.lifecycle:lifecycle-process:2.5.1'
 }
+
+// Windroid: bundle the per-program launcher template APK (module :stub) as
+// assets/windroid/stub-template.apk; StubApkBuilder customizes and installs it on the device.
+def stubAssetsDir = layout.buildDirectory.dir('generated/stubAssets').get().asFile
+def copyStubTemplate = tasks.register('copyStubTemplate', Copy) {
+    dependsOn ':stub:assembleRelease'
+    from(project(':stub').layout.buildDirectory.file('outputs/apk/release/stub-release.apk'))
+    into(new File(stubAssetsDir, 'windroid'))
+    rename { 'stub-template.apk' }
+}
+android.sourceSets.main.assets.srcDirs += stubAssetsDir
+// preBuild runs before every variant task (merge*Assets, lint, unit tests), so the APK is in place.
+tasks.named('preBuild') { dependsOn copyStubTemplate }

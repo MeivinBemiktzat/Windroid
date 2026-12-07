@@ -155,7 +155,12 @@ public abstract class FileUtils {
     }
 
     public static boolean copy(File srcFile, File dstFile, Callback<File> callback) {
-        if (isSymlink(srcFile)) return true;
+        if (isSymlink(srcFile)) {
+            // Windroid: keep absolute links (shared runtime DLLs); relative ones (dosdevices) are recreated at launch.
+            String target = readSymlink(srcFile);
+            if (target.startsWith("/")) symlink(target, dstFile.getAbsolutePath());
+            return true;
+        }
         if (srcFile.isDirectory()) {
             if (isAscendantOf(srcFile, dstFile) || (!dstFile.exists() && !dstFile.mkdirs())) return false;
             if (callback != null) callback.call(dstFile);
@@ -174,6 +179,8 @@ public abstract class FileUtils {
             if (!srcFile.exists() || (parent != null && !parent.exists() && !parent.mkdirs())) return false;
 
             try {
+                // Windroid: never write through a symlink (prefix DLLs link to the shared runtime).
+                if (isSymlink(dstFile)) dstFile.delete();
                 FileChannel inChannel = (new FileInputStream(srcFile)).getChannel();
                 FileChannel outChannel = (new FileOutputStream(dstFile)).getChannel();
                 inChannel.transferTo(0, inChannel.size(), outChannel);
