@@ -32,7 +32,7 @@ import java.util.List;
 
 public class ImagePickerView extends View implements View.OnClickListener {
     private final Bitmap icon;
-    private final List<String> defaultSources = Arrays.asList("wallpaper-1", "wallpaper-2", "wallpaper-3");
+    private final List<String> defaultSources = Arrays.asList("wallpaper-1", "wallpaper-2", "wallpaper-3", "wallpaper-4", "wallpaper-5", "wallpaper-6", "wallpaper-7", "wallpaper-8", "wallpaper-9");
     private String selectedSource = WineThemeManager.DEFAULT_WALLPAPER_ID;
 
     public ImagePickerView(Context context) {
@@ -98,7 +98,7 @@ public class ImagePickerView extends View implements View.OnClickListener {
             ImageView imageView = itemView.findViewById(R.id.ImageView);
 
             if (source.startsWith("wallpaper-")) {
-                imageView.setImageBitmap(ImageUtils.getBitmapFromAsset(context, "wallpapers/"+source+"/image.png"));
+                imageView.setImageBitmap(ImageUtils.getBitmapFromAsset(context, com.winlator.core.WineThemeManager.getWallpaperAssetPath(context, source)));
             }
             else if (source.equals("user-wallpaper")) {
                 imageView.setImageBitmap(BitmapFactory.decodeFile(userWallpaperFile.getPath()));

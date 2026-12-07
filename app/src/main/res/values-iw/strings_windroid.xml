@@ -143,6 +143,13 @@
     <string name="wd_runtime">רכיבי המנוע</string>
     <string name="wd_runtime_desc">Wine %1$s · Box64 · שכבת תאימות, לא Windows מלא</string>
     <string name="wd_reinstall_runtime">התקנה מחדש של רכיבי המנוע</string>
+    <string name="wd_desktop">רקע מסביב לתוכנה</string>
+    <string name="wd_desktop_desc">התמונה שמוצגת מאחורי חלון התוכנה. השינוי חל מההפעלה הבאה של כל תוכנה.</string>
+    <string name="wd_wallpaper_none">צבע אחיד</string>
+    <string name="wd_wallpaper_n">רקע %1$d</string>
+    <string name="wd_controls">שליטה במגע</string>
+    <string name="wd_touch_moves_cursor">העכבר זז לנקודת המגע</string>
+    <string name="wd_touch_moves_cursor_desc">הקשה במסך מזיזה את העכבר בדיוק למקום שנגעתם ולוחצת שם. כשכבוי: גרירה מזיזה את העכבר כמו משטח מגע.</string>
     <string name="wd_debug_logs">יומני ניפוי שגיאות</string>
     <string name="wd_debug_logs_desc">שמירת פלט Wine ו-Box64 לצורך איתור בעיות</string>
     <string name="wd_advanced">ממשק מתקדם (Winlator)</string>

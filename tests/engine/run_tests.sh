@@ -40,6 +40,10 @@ echo "== isolation: Z: must not expose the runtime root"
 ( timeout 600 bash -c "source '$HERE/env.sh'; wine cmd /c 'if exist Z:\\opt\\wine (echo VISIBLE) else (echo HIDDEN)'" ) > "$OUT/isolation.log" 2>&1
 grep -q HIDDEN "$OUT/isolation.log" && echo "PASS isolation.z_drive" || { echo "FAIL isolation.z_drive"; cat "$OUT/isolation.log"; FAIL=1; }
 
+echo "== desktop wallpaper (as WineThemeManager sets it: BMP in the environment's .cache, path via Z:)"
+convert "$REPO/app/src/main/assets/wallpapers/wallpaper-4/image.jpg" -resize 1280x720^ -gravity center -extent 1280x720 "BMP3:$WINEPREFIX/../.cache/wallpaper.bmp"
+timeout 600 bash -c "source '$HERE/env.sh'; wine reg add 'HKCU\\Control Panel\\Desktop' /v Wallpaper /d 'Z:\\home\\xuser\\.cache\\wallpaper.bmp' /f" > "$OUT/wallpaper-reg.log" 2>&1
+
 echo "== GUI + input test (x64), Wine desktop 'windroid' as the app runs it"
 rm -f "$C/wdgui.log"
 # Same command line XServerDisplayActivity builds for a program: desktop + winhandler + full DOS path.
@@ -63,6 +67,11 @@ send RBUTTONDOWN mousemove 200 80 click 3
 send MOUSEWHEEL click 4
 sleep 1
 import -window root "$OUT/wdgui-x64.png" 2>/dev/null || true
+# The area around the program window must show the wallpaper (not black / not Wine's default blue).
+avg() { convert "$1" -crop 200x120+20+580 +repage -resize 1x1\! -depth 8 txt:- | grep -oE '\([0-9]+,[0-9]+,[0-9]+' | tr -d '('; }
+want=$(avg "$WINEPREFIX/../.cache/wallpaper.bmp"); got=$(avg "$OUT/wdgui-x64.png")
+python3 -c "import sys; a=[int(v) for v in '$want'.split(',')]; b=[int(v) for v in '$got'.split(',')]; sys.exit(0 if a and b and max(abs(x-y) for x,y in zip(a,b)) <= 24 else 1)" \
+  && echo "PASS desktop.wallpaper" || { echo "FAIL desktop.wallpaper (expected ~$want, screen $got)"; FAIL=1; }
 cp "$C/wdgui.log" "$OUT/wdgui.log" 2>/dev/null || true
 for ev in WINDOW_CREATED WM_PAINT LBUTTONDOWN "KEYDOWN vk=65" "KEYDOWN vk=116" BUTTON_CLICKED RBUTTONDOWN MOUSEWHEEL; do
   grep -q "$ev" "$OUT/wdgui.log" 2>/dev/null && echo "PASS gui.$ev" || { echo "FAIL gui.$ev"; FAIL=1; GUIFAIL=1; }

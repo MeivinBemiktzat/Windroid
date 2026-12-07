@@ -129,7 +129,7 @@ public abstract class WineThemeManager {
     }
 
     private static void createWallpaperBMPFile(Context context, String wallpaperId, ScreenInfo screenInfo) {
-        final int outputHeight = 480;
+        final int outputHeight = 720;
         int outputWidth = (int)Math.ceil(((float)outputHeight / screenInfo.height) * screenInfo.width);
 
         Bitmap outputBitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888);
@@ -150,6 +150,19 @@ public abstract class WineThemeManager {
                 config = new JSONObject(FileUtils.readString(context, wallpaperDir+"/config.json"));
             }
             catch (JSONException e) {
+                return;
+            }
+
+            if (config.optString("mode").equals("cover")) {
+                // Windroid wallpapers: a full image, scaled to cover the screen and cropped centrally.
+                Bitmap image = ImageUtils.getBitmapFromAsset(context, wallpaperDir+"/"+config.optString("image", "image.jpg"));
+                if (image == null) return;
+                float s = Math.max((float)outputWidth / image.getWidth(), (float)outputHeight / image.getHeight());
+                float w = image.getWidth() * s, h = image.getHeight() * s;
+                paint.setFilterBitmap(true);
+                canvas.drawBitmap(image, new Rect(0, 0, image.getWidth(), image.getHeight()),
+                                  new RectF((outputWidth - w) * 0.5f, (outputHeight - h) * 0.5f, (outputWidth + w) * 0.5f, (outputHeight + h) * 0.5f), paint);
+                MSBitmap.create(outputBitmap, new File(RootFS.find(context).getRootDir(), RootFS.USER_CACHE_PATH +"/wallpaper.bmp"));
                 return;
             }
 
@@ -183,6 +196,18 @@ public abstract class WineThemeManager {
 
         RootFS rootFS = RootFS.find(context);
         MSBitmap.create(outputBitmap, new File(rootFS.getRootDir(), RootFS.USER_CACHE_PATH +"/wallpaper.bmp"));
+    }
+
+    /** Asset path of a built-in wallpaper's image (older ones are image.png, Windroid's are named in config.json). */
+    public static String getWallpaperAssetPath(Context context, String wallpaperId) {
+        String dir = "wallpapers/"+wallpaperId;
+        try {
+            JSONObject config = new JSONObject(FileUtils.readString(context, dir+"/config.json"));
+            return dir+"/"+config.optString("image", "image.png");
+        }
+        catch (Exception e) {
+            return dir+"/image.png";
+        }
     }
 
     public static File getUserWallpaperFile(Context context) {

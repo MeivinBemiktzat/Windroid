@@ -1,6 +1,23 @@
 package com.windroid.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -42,6 +59,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.preference.PreferenceManager
 import com.windroid.core.DeviceInfo
+import com.windroid.engine.DesktopWallpaper
+import androidx.compose.foundation.background
 import com.windroid.core.formatBytes
 import com.winlator.R
 import com.winlator.core.WineInfo
@@ -62,6 +81,7 @@ fun SettingsScreen(
     val prefs = remember { PreferenceManager.getDefaultSharedPreferences(context) }
     var logs by remember { mutableStateOf(prefs.getBoolean("enable_wine_debug", false)) }
     var about by remember { mutableStateOf(false) }
+    var touchMoves by remember { mutableStateOf(prefs.getBoolean("move_cursor_to_touchpoint", true)) }
 
     Scaffold(topBar = {
         TopAppBar(
@@ -84,6 +104,15 @@ fun SettingsScreen(
                         })
                     }
                 }
+                SectionTitle(stringResource(R.string.wd_desktop))
+                WallpaperPicker()
+                SectionTitle(stringResource(R.string.wd_controls))
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.wd_touch_moves_cursor)) },
+                    supportingContent = { Text(stringResource(R.string.wd_touch_moves_cursor_desc)) },
+                    leadingContent = { Icon(Icons.Outlined.TouchApp, null) },
+                    trailingContent = { Switch(checked = touchMoves, onCheckedChange = { touchMoves = it; prefs.edit().putBoolean("move_cursor_to_touchpoint", it).apply() }) },
+                )
                 SectionTitle(stringResource(R.string.wd_runtime))
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.wd_runtime)) },
@@ -128,5 +157,44 @@ fun SettingsScreen(
             text = { Text(stringResource(R.string.wd_about_body, com.winlator.BuildConfig.VERSION_NAME)) },
             confirmButton = { TextButton(onClick = { about = false }) { Text(stringResource(R.string.wd_close)) } },
         )
+    }
+}
+
+/** Thumbnails of the built-in wallpapers plus a plain-colour option; the choice applies to every program. */
+@Composable
+private fun WallpaperPicker() {
+    val context = LocalContext.current
+    var selected by remember { mutableStateOf(DesktopWallpaper.selected(context)) }
+    Text(stringResource(R.string.wd_desktop_desc), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(DesktopWallpaper.ALL + DesktopWallpaper.NONE) { id ->
+            val isSelected = id == selected
+            val label = if (id == DesktopWallpaper.NONE) stringResource(R.string.wd_wallpaper_none)
+                        else stringResource(R.string.wd_wallpaper_n, DesktopWallpaper.ALL.indexOf(id) + 1)
+            val thumb = remember(id) {
+                if (id == DesktopWallpaper.NONE) null
+                else runCatching {
+                    context.assets.open(DesktopWallpaper.assetPath(context, id)).use {
+                        android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 })
+                    }?.asImageBitmap()
+                }.getOrNull()
+            }
+            val shape = RoundedCornerShape(12.dp)
+            Box(
+                Modifier.width(132.dp).aspectRatio(16f / 9f).clip(shape)
+                    .border(if (isSelected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shape)
+                    .clickable { selected = id; DesktopWallpaper.select(context, id) }
+                    .semantics { contentDescription = label; this.selected = isSelected },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (thumb != null) Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                else Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF4F6FA)), contentAlignment = Alignment.Center) {
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = androidx.compose.ui.graphics.Color(0xFF44474E))
+                }
+                if (isSelected) Icon(Icons.Outlined.CheckCircle, null, tint = androidx.compose.ui.graphics.Color.White,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp))
+            }
+        }
     }
 }

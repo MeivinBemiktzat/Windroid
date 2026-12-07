@@ -151,6 +151,10 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 scrolling = false;
                 fingers[pointerId] = new Finger(event.getX(actionIndex), event.getY(actionIndex));
                 numFingers++;
+                // Windroid: in touch-point mode the cursor jumps to the finger as soon as it lands.
+                if (moveCursorToTouchpoint && numFingers == 1 && isEnabled()) {
+                    xServer.injectPointerMove(fingers[pointerId].x, fingers[pointerId].y);
+                }
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {

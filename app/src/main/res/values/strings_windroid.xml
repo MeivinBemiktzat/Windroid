@@ -143,6 +143,13 @@
     <string name="wd_runtime">Engine components</string>
     <string name="wd_runtime_desc">Wine %1$s · Box64 · compatibility layer, not full Windows</string>
     <string name="wd_reinstall_runtime">Reinstall engine components</string>
+    <string name="wd_desktop">Background around programs</string>
+    <string name="wd_desktop_desc">The picture shown behind the program\'s window. Applies from each program\'s next launch.</string>
+    <string name="wd_wallpaper_none">Plain colour</string>
+    <string name="wd_wallpaper_n">Wallpaper %1$d</string>
+    <string name="wd_controls">Touch control</string>
+    <string name="wd_touch_moves_cursor">Cursor moves to the touch point</string>
+    <string name="wd_touch_moves_cursor_desc">Tapping moves the cursor exactly where you touched and clicks there. When off: dragging moves the cursor like a touchpad.</string>
     <string name="wd_debug_logs">Debug logs</string>
     <string name="wd_debug_logs_desc">Show Wine and Box64 output for troubleshooting</string>
     <string name="wd_advanced">Advanced interface (Winlator)</string>

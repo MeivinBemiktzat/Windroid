@@ -13,7 +13,6 @@ import com.winlator.XServerDisplayActivity
 import com.winlator.container.Container
 import com.winlator.container.ContainerManager
 import com.winlator.container.DXWrappers
-import com.winlator.core.WineThemeManager
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -90,7 +89,7 @@ class ProgramManager(private val context: Context) {
             put("name", "Windroid: $name")
             put("drives", "")
             put("screenSize", "native")
-            put("desktopTheme", "${WineThemeManager.Theme.LIGHT},${WineThemeManager.BackgroundType.COLOR},#f4f6fa")
+            put("desktopTheme", com.windroid.engine.DesktopWallpaper.desktopTheme(context))
         }
         val container = manager.createContainer(data) ?: throw AddException(AddException.Reason.ENVIRONMENT_FAILED)
         container.putExtra("windroidProgramId", id)
@@ -240,9 +239,10 @@ class ProgramManager(private val context: Context) {
     private fun applySettings(program: Program, container: Container, device: DeviceInfo) {
         container.setScreenSize(when {
             program.screenSize != "native" -> program.screenSize
-            program.graphicsMode == GraphicsMode.LITE || device.tier == DeviceInfo.Tier.LOW -> "1024x576"
+            program.graphicsMode == GraphicsMode.LITE || device.tier == DeviceInfo.Tier.LOW -> reducedScreenSize()
             else -> "native"
         })
+        container.setDesktopTheme(com.windroid.engine.DesktopWallpaper.desktopTheme(context))
         container.setDXWrapper(when (program.graphicsMode) {
             GraphicsMode.LITE -> DXWrappers.WINED3D
             GraphicsMode.PERFORMANCE -> DXWrappers.DXVK
@@ -252,6 +252,18 @@ class ProgramManager(private val context: Context) {
         if (program.hebrewLocale) envVars.put("LC_ALL", "he_IL.UTF-8") else envVars.put("LC_ALL", "en_US.UTF-8")
         container.setEnvVars(envVars.toString())
         container.saveData()
+    }
+
+    /** A lighter resolution with the screen's own aspect ratio, so the picture fills it (no black bars). */
+    private fun reducedScreenSize(): String {
+        val dm = context.resources.displayMetrics
+        val long = maxOf(dm.widthPixels, dm.heightPixels).toFloat()
+        val short = minOf(dm.widthPixels, dm.heightPixels).toFloat()
+        if (short <= 0f) return "1024x576"
+        val height = 576
+        var width = Math.round(height * long / short)
+        width -= width % 2
+        return "${width}x$height"
     }
 
     fun remove(program: Program) {
