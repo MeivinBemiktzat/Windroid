@@ -68,7 +68,7 @@ send MOUSEWHEEL click 4
 sleep 1
 import -window root "$OUT/wdgui-x64.png" 2>/dev/null || true
 # The area around the program window must show the wallpaper (not black / not Wine's default blue).
-avg() { convert "$1" -crop 200x120+20+580 +repage -resize 1x1\! -depth 8 txt:- | grep -oE '\([0-9]+,[0-9]+,[0-9]+' | tr -d '('; }
+avg() { convert "$1" -crop 200x120+20+580 +repage -resize 1x1\! -depth 8 txt:- | grep -oE '\([0-9]+,[0-9]+,[0-9]+' | head -n1 | tr -d '('; }
 want=$(avg "$WINEPREFIX/../.cache/wallpaper.bmp"); got=$(avg "$OUT/wdgui-x64.png")
 python3 -c "import sys; a=[int(v) for v in '$want'.split(',')]; b=[int(v) for v in '$got'.split(',')]; sys.exit(0 if a and b and max(abs(x-y) for x,y in zip(a,b)) <= 24 else 1)" \
   && echo "PASS desktop.wallpaper" || { echo "FAIL desktop.wallpaper (expected ~$want, screen $got)"; FAIL=1; }
