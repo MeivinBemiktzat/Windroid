@@ -18,6 +18,9 @@ sleep 2
 mkdir -p "$R/tmp/.X11-unix"; ln -sf /tmp/.X11-unix/X0 "$R/tmp/.X11-unix/X0"
 # A full US keymap before Wine reads it (Wine caches the keymap; keys xdotool maps later are unknown to it).
 DISPLAY=:0 setxkbmap us 2>/dev/null || true
+# Some xkb setups put XF86Switch_VT_n on F-keys' higher levels; xdotool then sends Alt+F5.
+# Keep the F-keys plain so the test sends exactly F5.
+for n in $(seq 1 12); do kc=$(DISPLAY=:0 xmodmap -pke 2>/dev/null | awk -v k="F$n" '$4==k{print $2; exit}'); [ -n "$kc" ] && DISPLAY=:0 xmodmap -e "keycode $kc = F$n" 2>/dev/null; done
 DISPLAY=:0 xmodmap -pke 2>/dev/null | grep -E " (F5|a) " > "$OUT/keymap.txt" || true
 
 echo "== registry defaults"
