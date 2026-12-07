@@ -67,6 +67,14 @@ android {
 
     testOptions {
         unitTests.returnDefaultValues = true
+        // Robolectric renders the real Compose screens on the JVM (UI tests + screenshots).
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            systemProperty 'roborazzi.test.record', 'true'
+            systemProperty 'robolectric.graphicsMode', 'NATIVE'
+            systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
+            maxHeapSize = '3g'
+        }
     }
 
     lintOptions {
@@ -86,6 +94,11 @@ android {
 dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
+    testImplementation 'org.robolectric:robolectric:4.13'
+    testImplementation 'io.github.takahirom.roborazzi:roborazzi:1.26.0'
+    testImplementation 'io.github.takahirom.roborazzi:roborazzi-compose:1.26.0'
+    testImplementation 'androidx.compose.ui:ui-test-junit4'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
     implementation 'androidx.documentfile:documentfile:1.0.1'
 
     // Windroid UI (Kotlin + Jetpack Compose, Material 3)

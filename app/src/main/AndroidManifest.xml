@@ -25,31 +25,26 @@
         android:appCategory="productivity"
         android:extractNativeLibs="true"
         android:allowAudioPlaybackCapture="true"
-        android:label="@string/app_name">
+        android:label="@string/app_name"
+        android:supportsRtl="true">
 
         <activity android:name="com.winlator.MainActivity"
             android:theme="@style/AppThemeDark"
             android:exported="true"
             android:screenOrientation="sensor"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation">
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation" />
+
+        <!-- Windroid main screen: program library, add-program flow, file explorer, settings.
+             Also the target of "Open with Windroid" for .exe/.msi/.zip files. -->
+        <activity android:name="com.windroid.ui.MainActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Windroid"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-        </activity>
-
-        <!-- Windroid: run a Windows program straight from a file manager, browser, share sheet
-             or a home-screen shortcut. -->
-        <activity android:name="com.winlator.LaunchActivity"
-            android:label="@string/windroid_open_with"
-            android:theme="@style/AppThemeDark"
-            android:exported="true"
-            android:taskAffinity=""
-            android:excludeFromRecents="true"
-            android:noHistory="true">
-            <intent-filter>
-                <action android:name="com.windroid.action.LAUNCH"/>
-                <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
@@ -70,6 +65,7 @@
                 <data android:mimeType="application/x-ms-shortcut"/>
                 <data android:mimeType="application/x-bat"/>
                 <data android:mimeType="application/x-msdos-program"/>
+                <data android:mimeType="application/zip"/>
                 <data android:mimeType="application/octet-stream"/>
             </intent-filter>
             <!-- File managers that send file:// or content:// URIs without a MIME type. -->
@@ -85,6 +81,33 @@
                 <data android:pathPattern=".*\\.MSI"/>
                 <data android:pathPattern=".*\\..*\\.exe"/>
                 <data android:pathPattern=".*\\..*\\.msi"/>
+            </intent-filter>
+        </activity>
+
+        <!-- Runs one program: target of program launcher APKs and pinned shortcuts. -->
+        <activity android:name="com.windroid.ui.RunProgramActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Windroid.Translucent"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true">
+            <intent-filter>
+                <action android:name="com.windroid.action.RUN_PROGRAM"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity>
+
+        <!-- Legacy: shortcuts pinned by Windroid 0.1 (Winlator containers). -->
+        <activity android:name="com.winlator.LaunchActivity"
+            android:label="@string/windroid_open_with"
+            android:theme="@style/AppThemeDark"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true">
+            <intent-filter>
+                <action android:name="com.windroid.action.LAUNCH"/>
+                <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
         </activity>
 

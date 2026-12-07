@@ -33,7 +33,9 @@ class ProgramManager(private val context: Context) {
     sealed class Source {
         data class SingleFile(val uri: Uri) : Source()
         /** A whole folder (portable programs need their DLLs/data files); [exeRelativePath] uses '/'. */
-        data class Folder(val treeUri: Uri, val exeRelativePath: String) : Source()
+        data class Folder(val treeUri: Uri, val exeRelativePath: String, val rootDocumentId: String? = null) : Source() {
+            val rootId: String get() = rootDocumentId ?: DocumentsContract.getTreeDocumentId(treeUri)
+        }
         data class LocalFile(val file: File) : Source()
         data class LocalFolder(val dir: File, val exeRelativePath: String) : Source()
     }
@@ -51,7 +53,7 @@ class ProgramManager(private val context: Context) {
             is Source.LocalFile -> PeAnalyzer.analyze(source.file)
             is Source.LocalFolder -> PeAnalyzer.analyze(File(source.dir, source.exeRelativePath))
             is Source.SingleFile, is Source.Folder -> {
-                val uri = if (source is Source.SingleFile) source.uri else childUri((source as Source.Folder).treeUri, source.exeRelativePath)
+                val uri = if (source is Source.SingleFile) source.uri else (source as Source.Folder).let { childUri(it.treeUri, it.exeRelativePath, it.rootId) }
                 val tmp = File.createTempFile("analyze", ".bin", context.cacheDir)
                 try {
                     context.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } }
@@ -114,7 +116,7 @@ class ProgramManager(private val context: Context) {
                 }
                 is Source.Folder -> {
                     exeName = source.exeRelativePath
-                    copyTree(source.treeUri, DocumentsContract.getTreeDocumentId(source.treeUri), programDir) { onProgress(40 + it * 55 / 100) }
+                    copyTree(source.treeUri, source.rootId, programDir) { onProgress(40 + it * 55 / 100) }
                 }
             }
             val exe = File(programDir, exeName)
@@ -195,8 +197,8 @@ class ProgramManager(private val context: Context) {
     }
 
     /** Resolves a '/'-separated path below a tree URI to a document URI. */
-    fun childUri(treeUri: Uri, relativePath: String): Uri {
-        var docId = DocumentsContract.getTreeDocumentId(treeUri)
+    fun childUri(treeUri: Uri, relativePath: String, startDocumentId: String = DocumentsContract.getTreeDocumentId(treeUri)): Uri {
+        var docId = startDocumentId
         for (part in relativePath.split('/').filter { it.isNotEmpty() }) {
             docId = listChildren(treeUri, docId).firstOrNull { it.name == part }?.documentId ?: throw IOException("not found: $relativePath")
         }
@@ -215,7 +217,7 @@ class ProgramManager(private val context: Context) {
 
     /**
      * Applies the program's settings to its environment and returns the intent that runs it in
-     * Windroid's display activity, in its own Android task (one window/recents entry per program).
+     * Windroid's display activity (engine process, its own Android task with the program's name/icon).
      */
     fun launchIntent(program: Program, device: DeviceInfo): Intent? {
         val manager = ContainerManager(context)
@@ -224,7 +226,7 @@ class ProgramManager(private val context: Context) {
         repository.update(program.id) { it.copy(lastLaunchedAt = System.currentTimeMillis(), launchCount = it.launchCount + 1) }
 
         return Intent(context, XServerDisplayActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             data = Uri.parse("windroid://program/${program.id}")
             putExtra("container_id", container.id)
             putExtra("exec_path", program.unixPath)

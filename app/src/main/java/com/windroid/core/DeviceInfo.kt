@@ -59,8 +59,9 @@ data class DeviceInfo(
     }
 }
 
-fun formatBytes(bytes: Long): String = when {
+/** Human-readable size, isolated as left-to-right text so it reads correctly inside Hebrew sentences. */
+fun formatBytes(bytes: Long): String = "\u2066" + when {
     bytes >= DeviceInfo.GB -> String.format(java.util.Locale.ROOT, "%.1f GB", bytes.toDouble() / DeviceInfo.GB)
     bytes >= 1024 * 1024 -> String.format(java.util.Locale.ROOT, "%.0f MB", bytes.toDouble() / (1024 * 1024))
     else -> String.format(java.util.Locale.ROOT, "%.0f KB", bytes.toDouble() / 1024)
-}
+} + "\u2069"

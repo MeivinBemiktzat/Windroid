@@ -1,0 +1,69 @@
+package com.windroid.ui
+
+import android.content.Context
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.lifecycleScope
+import com.windroid.launcher.AppShortcutInstaller
+import com.windroid.programs.ProgramManager
+import com.winlator.R
+import com.winlator.core.LocaleHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Invisible entry point that runs one program: used by the program's own launcher APK (app-list
+ * entry), by pinned home-screen shortcuts and by the library. Shows a dialog only if the program
+ * cannot start (engine not installed, another program running, program removed).
+ */
+class RunProgramActivity : ComponentActivity() {
+    private val message = mutableStateOf<String?>(null)
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.setSystemLocale(Languages.ensureDefault(newBase)))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            WindroidTheme(AppState.loadTheme(this)) {
+                message.value?.let { text ->
+                    AlertDialog(
+                        onDismissRequest = { finish() },
+                        title = { Text(stringResource(R.string.wd_app_name)) },
+                        text = { Text(text) },
+                        confirmButton = { TextButton(onClick = { finish() }) { Text(stringResource(R.string.wd_ok)) } },
+                    )
+                }
+            }
+        }
+        val id = intent.getStringExtra(ProgramManager.EXTRA_PROGRAM_ID)
+            ?: intent.getStringExtra(EXTRA_STUB_PACKAGE)?.let { AppShortcutInstaller.programIdFromStubPackage(it) }
+        val manager = ProgramManager(applicationContext)
+        lifecycleScope.launch {
+            val (result, launch) = withContext(Dispatchers.IO) {
+                ProgramLauncher.prepare(applicationContext, manager, id?.let { manager.repository.get(it) })
+            }
+            when (result) {
+                is ProgramLauncher.Result.Started -> { launch?.let { startActivity(it) }; finish() }
+                is ProgramLauncher.Result.OtherRunning -> message.value = getString(R.string.wd_another_running_body, result.name)
+                ProgramLauncher.Result.EngineNotReady -> message.value = getString(R.string.wd_engine_not_ready_run)
+                ProgramLauncher.Result.Missing -> message.value = getString(R.string.wd_program_missing)
+                ProgramLauncher.Result.DeviceUnsupported -> message.value = getString(R.string.wd_device_unsupported, android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "?")
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_RUN_PROGRAM = "com.windroid.action.RUN_PROGRAM"
+        /** Sent by program-launcher APKs (stub module): their own package name. */
+        const val EXTRA_STUB_PACKAGE = "stub_package"
+    }
+}

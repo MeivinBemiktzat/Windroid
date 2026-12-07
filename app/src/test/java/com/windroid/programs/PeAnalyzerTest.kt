@@ -40,6 +40,7 @@ class PeAnalyzerTest {
         // ICONDIR header: reserved 0, type 1, count 1; the best image is the 64x64 one.
         assertArrayEquals(byteArrayOf(0, 0, 1, 0, 1, 0), ico!!.copyOfRange(0, 6))
         assertEquals(64, ico[6].toInt() and 0xFF)
+        File("build/test-ico").mkdirs(); File("build/test-ico/wdgui.ico").writeBytes(ico)
         assertTrue(info.isRunnable)
     }
 

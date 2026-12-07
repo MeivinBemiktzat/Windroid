@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Windroid (Compose) screens: light by default; Compose draws everything else. -->
+    <style name="Theme.Windroid" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/windroid_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <style name="Theme.Windroid.Translucent" parent="Theme.Windroid">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+    <color name="windroid_background">#F7F8FC</color>
+</resources>
