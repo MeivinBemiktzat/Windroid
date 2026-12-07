@@ -10,7 +10,69 @@ permissions:
   contents: write
 
 jobs:
+  unit-tests:
+    name: Unit + UI tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build test programs (mingw-w64)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q mingw-w64 > /dev/null
+          sh tests/exe/build.sh
+      - name: Run unit and screen tests (PE analyzer, launcher APK builder, Compose screens)
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --no-daemon > test.log 2>&1 || {
+            msg=$(grep -E "FAILED|tests completed|What went wrong" test.log | head -n 30 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
+            echo "::error title=Unit tests failed::$msg"; tail -n 80 test.log; exit 1; }
+          grep -E "tests completed|BUILD" test.log || true
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: test-results-and-screenshots
+          path: |
+            app/build/reports/tests/
+            app/build/outputs/roborazzi/
+
+  engine-tests:
+    name: Engine tests (Box64 + Wine on ARM64 via qemu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - name: Install tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q mingw-w64 xvfb xdotool imagemagick zstd > /dev/null
+      - name: Build test programs
+        run: sh tests/exe/build.sh
+      - name: Install runtime and create a program environment (as the app does)
+        run: sudo bash tests/engine/setup_runtime.sh
+      - name: Run test programs (x64, x86/WoW64, GUI + input, isolation)
+        run: |
+          sudo OUT=$PWD/build/engine-tests bash tests/engine/run_tests.sh | tee engine.log
+          if ! grep -q "ALL PASSED" engine.log; then
+            msg=$(grep -E "^FAIL" engine.log | head -n 30 | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')
+            echo "::error title=Engine tests failed::$msg"; exit 1; fi
+          echo "::notice title=Engine tests::$(grep -c '^PASS' engine.log) checks passed"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: engine-test-results
+          path: build/engine-tests/
+
   build:
+    name: Build APK
+    needs: [unit-tests, engine-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
