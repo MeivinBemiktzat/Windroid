@@ -39,7 +39,7 @@ done
 for ARCH in x64 x86; do
   echo "== Hebrew text in every common font + Hebrew code page ($ARCH)"
   ( cd "$C/wdtests/$ARCH" && timeout 1200 bash -c "source '$HERE/env.sh'; wine wdfonts.exe" ) > "$OUT/wdfonts-$ARCH.log" 2>&1
-  tr -d '\r' < "$OUT/wdfonts-$ARCH.log" | grep -E "^FAIL" | sed "s/^/  [$ARCH] /"
+  tr -d '\r' < "$OUT/wdfonts-$ARCH.log" | grep -E "^FAIL" | sed "s/^/   [$ARCH] /"
   if grep -q "^PASS wdfonts" "$OUT/wdfonts-$ARCH.log"; then echo "PASS wdfonts-$ARCH"; else echo "FAIL wdfonts-$ARCH"; FAIL=1; fi
 done
 
