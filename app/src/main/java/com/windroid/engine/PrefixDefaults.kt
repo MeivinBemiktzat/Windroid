@@ -50,6 +50,8 @@ object PrefixDefaults {
     fun applyIfNeeded(container: Container) {
         // Cheap and idempotent: also fixes runtimes installed by earlier versions.
         container.rootDir.parentFile?.parentFile?.let { HebrewFonts.cleanRuntime(it) }
+        // Every launch: applyGeneralPatches (rootfs_patches) puts these fonts back into the environment.
+        HebrewFonts.cleanEnvironment(container.rootDir)
         if (container.getExtra("windroidPrefixDefaults") == VERSION.toString()) return
         apply(container)
         container.putExtra("windroidPrefixDefaults", VERSION.toString())

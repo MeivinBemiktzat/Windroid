@@ -34,10 +34,10 @@ for src, dst in (("x86_64-windows", "system32"), ("i386-windows", "syswow64")):
         if os.path.lexists(link): os.remove(link)
         os.symlink(target, link)
 PY
-# HebrewFonts.cleanEnvironment(): template TrueType fonts without Hebrew.
-( cd "$E/.wine/drive_c/windows/Fonts" && for p in verdana georgia trebuc comic impact ariblk andalemo; do rm -f "$p"*.ttf; done )
 rm -rf "$R/home/xuser"; ln -s xuser-1 "$R/home/xuser"   # ContainerManager.activateContainer()
 zstd -dc "$A/rootfs_patches.tzst" | tar -x --keep-directory-symlink --no-same-owner -C "$R"  # applyGeneralPatches() on launch: winhandler.exe etc. into the active environment
+# HebrewFonts.cleanEnvironment(): template TrueType fonts without Hebrew.
+( cd "$E/.wine/drive_c/windows/Fonts" && for p in verdana georgia trebuc comic impact ariblk andalemo; do rm -f "$p"*.ttf; done )
 # Isolated drives, as WineUtils.createDosdevicesSymlinks does for Windroid programs.
 D=$E/.wine/dosdevices; mkdir -p "$D"; rm -f "$D"/?:
 ln -s ../drive_c "$D/c:"
