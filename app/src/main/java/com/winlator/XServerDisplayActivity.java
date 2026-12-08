@@ -993,7 +993,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 execArgs = filename.substring(spaceIndex+1)+execArgs;
                 filename = filename.substring(0, spaceIndex);
             }
-            cmdArgs = "/dir "+StringUtils.escapeDOSPath(execDir)+" \""+filename+"\""+execArgs;
+            if (filename.toLowerCase().endsWith(".msi")) {
+                // Windroid: Windows Installer packages run through msiexec.
+                cmdArgs = "/dir "+StringUtils.escapeDOSPath(execDir)+" \"msiexec.exe\" /i \""+execPath+"\""+execArgs;
+            }
+            else cmdArgs = "/dir "+StringUtils.escapeDOSPath(execDir)+" \""+filename+"\""+execArgs;
         }
 
         String windroidArgs = getIntent().getStringExtra(com.windroid.programs.ProgramManager.EXTRA_EXEC_ARGS);

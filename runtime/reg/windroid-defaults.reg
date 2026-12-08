@@ -14,6 +14,19 @@ REGEDIT4
 "EnableShell"=dword:00000000
 
 [HKEY_CURRENT_USER\Software\Wine\Fonts\Replacements]
+"System"="Liberation Sans"
+"MS Sans Serif"="Liberation Sans"
+"Small Fonts"="Liberation Sans"
+"Fixedsys"="Liberation Mono"
+"Terminal"="Liberation Mono"
+"Courier"="Liberation Mono"
+"MS Serif"="Liberation Serif"
+"Georgia"="Liberation Serif"
+"Trebuchet MS"="Liberation Sans"
+"Comic Sans MS"="Liberation Sans"
+"Impact"="Liberation Sans"
+"Arial Black"="Liberation Sans"
+"Andale Mono"="Liberation Mono"
 "Tahoma"="Liberation Sans"
 "Tahoma Bold"="Liberation Sans"
 "MS Shell Dlg"="Liberation Sans"

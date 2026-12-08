@@ -51,9 +51,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.windroid.core.formatBytes
 import com.windroid.programs.GraphicsMode
+import com.windroid.programs.InstalledPrograms
 import com.windroid.programs.Program
 import com.windroid.programs.ProgramManager
 import com.winlator.R
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.InstallDesktop
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
@@ -75,6 +81,7 @@ fun ProgramDetailsScreen(
     onPinShortcut: () -> Unit,
     onOpenFiles: () -> Unit,
     onDelete: () -> Unit,
+    onSetupCompleted: (Program) -> Unit = {},
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     var args by remember(program.id) { mutableStateOf(program.arguments) }
@@ -97,7 +104,10 @@ fun ProgramDetailsScreen(
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = onRun, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.wd_run)) }
+                if (program.setupPending) {
+                    SetupCard(program, manager, onRun, onSetupCompleted)
+                }
+                else Button(onClick = onRun, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.wd_run)) }
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (inAppList) OutlinedButton(onClick = onRemoveFromAppList) { Icon(Icons.Outlined.Apps, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.wd_remove_app_entry)) }
@@ -163,6 +173,77 @@ fun ProgramDetailsScreen(
             text = { Text(stringResource(R.string.wd_delete_program_confirm, program.name)) },
             confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text(stringResource(R.string.wd_delete), color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.wd_cancel)) } },
+        )
+    }
+}
+
+/** Installer entries: run the installer, then pick the program it installed (InstalledPrograms). */
+@Composable
+private fun SetupCard(program: Program, manager: ProgramManager, onRun: () -> Unit, onCompleted: (Program) -> Unit) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var picking by remember { mutableStateOf(false) }
+    var candidates by remember { mutableStateOf<List<InstalledPrograms.Candidate>?>(null) }
+    var chosen by remember { mutableStateOf<InstalledPrograms.Candidate?>(null) }
+    var error by remember { mutableStateOf(false) }
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.InstallDesktop, null)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.wd_installer_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(stringResource(R.string.wd_installer_body), style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onRun, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.wd_installer_run))
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = {
+                picking = true; candidates = null; chosen = null; error = false
+                scope.launch { candidates = withContext(Dispatchers.IO) { manager.installedCandidates(program) }; chosen = candidates?.firstOrNull() }
+            }, modifier = Modifier.fillMaxWidth()) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.CheckCircle, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.wd_installer_pick))
+            }
+        }
+    }
+    if (picking) {
+        val list = candidates
+        AlertDialog(
+            onDismissRequest = { picking = false },
+            title = { Text(stringResource(R.string.wd_installer_pick_title)) },
+            text = {
+                when {
+                    list == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp)); Spacer(Modifier.width(12.dp)); Text(stringResource(R.string.wd_installer_searching))
+                    }
+                    list.isEmpty() -> Text(stringResource(R.string.wd_installer_none))
+                    else -> Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                        if (error) Text(stringResource(R.string.wd_installer_failed), color = MaterialTheme.colorScheme.error)
+                        list.forEach { c ->
+                            Row(Modifier.fillMaxWidth().clickable { chosen = c }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.RadioButton(selected = chosen == c, onClick = { chosen = c })
+                                Column(Modifier.weight(1f)) {
+                                    Text(c.label, style = MaterialTheme.typography.bodyLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
+                                    Text(c.windowsPath, style = MaterialTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                                    if (c.fromShortcut) Text(stringResource(R.string.wd_installer_shortcut), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = chosen != null, onClick = {
+                    val c = chosen ?: return@TextButton
+                    scope.launch {
+                        val updated = withContext(Dispatchers.IO) { runCatching { manager.completeSetup(program, c) }.getOrNull() }
+                        if (updated == null) error = true else { picking = false; onCompleted(updated) }
+                    }
+                }) { Text(stringResource(R.string.wd_ok)) }
+            },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(R.string.wd_cancel)) } },
         )
     }
 }

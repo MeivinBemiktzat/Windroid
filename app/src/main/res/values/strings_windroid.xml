@@ -150,6 +150,16 @@
     <string name="wd_controls">Touch control</string>
     <string name="wd_touch_moves_cursor">Cursor moves to the touch point</string>
     <string name="wd_touch_moves_cursor_desc">Tapping moves the cursor exactly where you touched and clicks there. When off: dragging moves the cursor like a touchpad.</string>
+    <string name="wd_installer_title">This is an installer</string>
+    <string name="wd_installer_body">1. Run the installer and complete it.\n2. Come back here and choose the installed program.\nFrom then on, its icon opens the program itself, not the installer.</string>
+    <string name="wd_installer_run">Run the installer</string>
+    <string name="wd_installer_pick">Choose the installed program</string>
+    <string name="wd_installer_pick_title">Which program was installed?</string>
+    <string name="wd_installer_searching">Looking for installed programs…</string>
+    <string name="wd_installer_none">No installed programs found yet. Run the installer, complete it, and try again.</string>
+    <string name="wd_installer_shortcut">Shortcut created by the installer</string>
+    <string name="wd_installer_done">Program ready: %1$s</string>
+    <string name="wd_installer_failed">Couldn\'t read the chosen file</string>
     <string name="wd_debug_logs">Debug logs</string>
     <string name="wd_debug_logs_desc">Show Wine and Box64 output for troubleshooting</string>
     <string name="wd_advanced">Advanced interface (Winlator)</string>

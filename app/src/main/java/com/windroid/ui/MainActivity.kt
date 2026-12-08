@@ -192,7 +192,8 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>) {
             HomeScreen(
                 programs = programs, runtime = runtime, running = running, device = state.device,
                 iconFile = { state.programs.repository.iconFile(it.id) },
-                onRun = ::run,
+                // An installer that already ran: open its page to choose the installed program.
+                onRun = { if (it.setupPending && it.launchCount > 0) nav.navigate(Routes.details(it.id)) else run(it) },
                 onDetails = { nav.navigate(Routes.details(it.id)) },
                 onPickExe = { pickExe.launch(arrayOf("*/*")) },
                 onPickFolder = { pickFolder.launch(null) },
@@ -233,6 +234,12 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>) {
                     if (!ProgramLauncher.pinShortcut(context, state.programs, program)) message = context.getString(R.string.pin_shortcut_not_supported)
                 },
                 onOpenFiles = { explorerStart = File(program.unixPath).parentFile; nav.navigate(Routes.EXPLORER) },
+                onSetupCompleted = { updated ->
+                    state.refresh()
+                    message = context.getString(R.string.wd_installer_done, updated.name)
+                    // A launcher entry made for the installer now opens the installed program; refresh its name and icon.
+                    if (id in appEntries) addToAppList(updated)
+                },
                 onDelete = {
                     if (id in appEntries) AppShortcutInstaller.uninstall(context, id)
                     scope.launch {

@@ -136,7 +136,8 @@ class ProgramManager(private val context: Context) {
                 publisher = info.companyName,
                 version = info.fileVersion,
                 sizeBytes = programDir.walkTopDown().filter { it.isFile }.sumOf { it.length() },
-                hebrewLocale = java.util.Locale.getDefault().language.let { it == "iw" || it == "he" },
+                hebrewLocale = true,
+                setupPending = info.installer != InstallerType.NONE || info.kind == PeKind.MSI,
             )
             repository.programDir(id).mkdirs()
             icon?.let { bmp -> repository.iconFile(id).outputStream().use { Bitmap.createScaledBitmap(bmp, 192, 192, true).compress(Bitmap.CompressFormat.PNG, 100, it) } }
@@ -212,6 +213,29 @@ class ProgramManager(private val context: Context) {
 
     // ------------------------------------------------------------------ launching / removing
 
+    /** Programs an installer put into [program]'s environment (see InstalledPrograms). */
+    fun installedCandidates(program: Program): List<InstalledPrograms.Candidate> {
+        val driveC = container(program)?.rootDir?.let { File(it, ".wine/drive_c") } ?: return emptyList()
+        return InstalledPrograms.find(driveC, File(program.unixPath))
+    }
+
+    /** Turns an installer entry into the installed program [choice]: path, name, icon and details. */
+    fun completeSetup(program: Program, choice: InstalledPrograms.Candidate): Program {
+        val (info, _) = analyze(Source.LocalFile(choice.file))
+        val name = (if (choice.fromShortcut) choice.label else info.displayName(choice.file.name)).ifBlank { choice.file.nameWithoutExtension }.take(60)
+        decodeIcon(info)?.let { bmp ->
+            repository.iconFile(program.id).outputStream().use { Bitmap.createScaledBitmap(bmp, 192, 192, true).compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        return repository.update(program.id) {
+            it.copy(
+                name = name, windowsPath = choice.windowsPath, unixPath = choice.file.absolutePath,
+                arch = info.arch, isDotNet = info.isDotNet, isConsole = info.subsystem == PeSubsystem.CONSOLE,
+                publisher = info.companyName ?: it.publisher, version = info.fileVersion ?: it.version,
+                setupPending = false,
+            )
+        } ?: program
+    }
+
     fun container(program: Program): Container? = ContainerManager(context).getContainerById(program.containerId)
 
     /**
@@ -239,8 +263,8 @@ class ProgramManager(private val context: Context) {
     private fun applySettings(program: Program, container: Container, device: DeviceInfo) {
         container.setScreenSize(when {
             program.screenSize != "native" -> program.screenSize
-            program.graphicsMode == GraphicsMode.LITE || device.tier == DeviceInfo.Tier.LOW -> reducedScreenSize()
-            else -> "native"
+            program.graphicsMode == GraphicsMode.LITE || device.tier == DeviceInfo.Tier.LOW -> screenSizeWithHeight(LITE_HEIGHT)
+            else -> nativeScreenSize()
         })
         container.setDesktopTheme(com.windroid.engine.DesktopWallpaper.desktopTheme(context))
         container.setDXWrapper(when (program.graphicsMode) {
@@ -254,13 +278,22 @@ class ProgramManager(private val context: Context) {
         container.saveData()
     }
 
-    /** A lighter resolution with the screen's own aspect ratio, so the picture fills it (no black bars). */
-    private fun reducedScreenSize(): String {
+    /**
+     * The phone's own resolution, but never shorter than [MIN_HEIGHT]: many Windows programs have
+     * fixed windows sized for 1024x768 screens and would be cut off on a small screen. The picture
+     * is scaled to fit the phone's screen, so a taller desktop only makes it smaller, never cut.
+     */
+    private fun nativeScreenSize(): String {
+        val dm = context.resources.displayMetrics
+        return if (minOf(dm.widthPixels, dm.heightPixels) >= MIN_HEIGHT) "native" else screenSizeWithHeight(MIN_HEIGHT)
+    }
+
+    /** A resolution [height] pixels tall with the screen's own aspect ratio, so the picture fills it (no black bars). */
+    private fun screenSizeWithHeight(height: Int): String {
         val dm = context.resources.displayMetrics
         val long = maxOf(dm.widthPixels, dm.heightPixels).toFloat()
         val short = minOf(dm.widthPixels, dm.heightPixels).toFloat()
-        if (short <= 0f) return "1024x576"
-        val height = 576
+        if (short <= 0f) return "1366x768"
         var width = Math.round(height * long / short)
         width -= width % 2
         return "${width}x$height"
@@ -280,5 +313,9 @@ class ProgramManager(private val context: Context) {
         const val EXTRA_PROGRAM_ID = "windroid_program_id"
         const val EXTRA_PROGRAM_NAME = "windroid_program_name"
         const val EXTRA_EXEC_ARGS = "windroid_exec_args"
+        /** Shortest desktop height: fits windows made for 1024x768, the classic Windows screen. */
+        const val MIN_HEIGHT = 768
+        /** Light mode / weak devices: as tall as needed for such windows, but no more. */
+        const val LITE_HEIGHT = MIN_HEIGHT
     }
 }

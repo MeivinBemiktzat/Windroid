@@ -140,6 +140,21 @@ class ScreensTest {
         compose.onRoot().captureRoboImage("$out/program-details.png")
     }
 
+    @Test fun installerDetails() {
+        val installer = programs[0].copy(name = "אגרון - התקנה", setupPending = true, launchCount = 1)
+        compose.setContent {
+            Frame {
+                ProgramDetailsScreen(
+                    program = installer, manager = ProgramManager(context), inAppList = false,
+                    onBack = {}, onRun = {}, onSave = {}, onAddToAppList = {}, onRemoveFromAppList = {}, onPinShortcut = {}, onOpenFiles = {}, onDelete = {},
+                )
+            }
+        }
+        compose.onNodeWithText("זו תוכנת התקנה").assertIsDisplayed()
+        compose.onNodeWithText("בחירת התוכנה שהותקנה").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("$out/installer-details.png")
+    }
+
     @Test fun settings() {
         compose.setContent { Frame { SettingsScreen(ThemeChoice.LIGHT, true, device, {}, {}, {}, {}, {}) } }
         compose.onNodeWithText("עברית").assertIsDisplayed()

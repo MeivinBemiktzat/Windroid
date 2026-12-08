@@ -15,7 +15,8 @@ zstd -dc "$A/rootfs_patches.tzst" | tar -x -C "$R"          # applyGeneralPatche
 zstd -dc "$A/box64/box64-0.4.4.tzst" | tar -x -C "$R"        # GuestProgramLauncherComponent.extractBox64File()
 cp "$A/box64/default.box64rc" "$R/etc/config.box64rc"
 zstd -dc "$A/windroid/overlay.tzst" | tar -x -C "$R"         # RuntimeInstaller overlay
-rm -f "$R"/opt/wine/share/wine/fonts/tahoma*.ttf
+# HebrewFonts.cleanRuntime(): Wine fonts without Hebrew letters (they draw boxes/bars).
+( cd "$R/opt/wine/share/wine/fonts" && for p in tahoma vgasys vgas1 vgas8 cvgasys hvgasys jvgasys svgasys sserif ssee ssef cour coue small smae jsmalle; do rm -f "$p"*.fon "$p"*.ttf; done )
 chown -R "$(id -u):$(id -g)" "$R"; chmod -R a+rX "$R"; chmod a+x "$R"/usr/local/bin/* "$R"/opt/wine/bin/* || true
 
 echo "== creating a program environment"
@@ -33,6 +34,8 @@ for src, dst in (("x86_64-windows", "system32"), ("i386-windows", "syswow64")):
         if os.path.lexists(link): os.remove(link)
         os.symlink(target, link)
 PY
+# HebrewFonts.cleanEnvironment(): template TrueType fonts without Hebrew.
+( cd "$E/.wine/drive_c/windows/Fonts" && for p in verdana georgia trebuc comic impact ariblk andalemo; do rm -f "$p"*.ttf; done )
 rm -rf "$R/home/xuser"; ln -s xuser-1 "$R/home/xuser"   # ContainerManager.activateContainer()
 zstd -dc "$A/rootfs_patches.tzst" | tar -x --keep-directory-symlink --no-same-owner -C "$R"  # applyGeneralPatches() on launch: winhandler.exe etc. into the active environment
 # Isolated drives, as WineUtils.createDosdevicesSymlinks does for Windroid programs.

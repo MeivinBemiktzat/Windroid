@@ -15,7 +15,7 @@ import java.io.File
  */
 object PrefixDefaults {
     /** Bump when the values below change, so existing environments are updated at next launch. */
-    const val VERSION = 2
+    const val VERSION = 3
 
     const val DESKTOP_NAME = "windroid"
 
@@ -48,6 +48,8 @@ object PrefixDefaults {
 
     @JvmStatic
     fun applyIfNeeded(container: Container) {
+        // Cheap and idempotent: also fixes runtimes installed by earlier versions.
+        container.rootDir.parentFile?.parentFile?.let { HebrewFonts.cleanRuntime(it) }
         if (container.getExtra("windroidPrefixDefaults") == VERSION.toString()) return
         apply(container)
         container.putExtra("windroidPrefixDefaults", VERSION.toString())
@@ -56,11 +58,12 @@ object PrefixDefaults {
 
     @JvmStatic
     fun apply(container: Container) {
+        HebrewFonts.cleanEnvironment(container.rootDir)
         val userReg = File(container.rootDir, ".wine/user.reg")
         if (!userReg.isFile) return
         WineRegistryEditor(userReg).use { reg ->
             reg.setCreateKeyIfNotExist(true)
-            FONT_REPLACEMENTS.forEach { (from, to) -> reg.setStringValue("Software\\Wine\\Fonts\\Replacements", from, to) }
+            (FONT_REPLACEMENTS + HebrewFonts.REPLACEMENTS).forEach { (from, to) -> reg.setStringValue("Software\\Wine\\Fonts\\Replacements", from, to) }
             for (desktop in listOf(DESKTOP_NAME, "Default")) {
                 reg.setDwordValue("Software\\Wine\\Explorer\\Desktops\\$desktop", "EnableShell", 0)
             }

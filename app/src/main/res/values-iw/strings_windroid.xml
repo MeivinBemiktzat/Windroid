@@ -150,6 +150,16 @@
     <string name="wd_controls">שליטה במגע</string>
     <string name="wd_touch_moves_cursor">העכבר זז לנקודת המגע</string>
     <string name="wd_touch_moves_cursor_desc">הקשה במסך מזיזה את העכבר בדיוק למקום שנגעתם ולוחצת שם. כשכבוי: גרירה מזיזה את העכבר כמו משטח מגע.</string>
+    <string name="wd_installer_title">זו תוכנת התקנה</string>
+    <string name="wd_installer_body">1. הפעילו את ההתקנה והשלימו אותה עד הסוף.\n2. חזרו לכאן ובחרו את התוכנה שהותקנה.\nמאותו רגע ההקשה על הסמל תפתח את התוכנה עצמה, ולא את ההתקנה.</string>
+    <string name="wd_installer_run">הפעלת ההתקנה</string>
+    <string name="wd_installer_pick">בחירת התוכנה שהותקנה</string>
+    <string name="wd_installer_pick_title">איזו תוכנה הותקנה?</string>
+    <string name="wd_installer_searching">מחפש תוכנות שהותקנו…</string>
+    <string name="wd_installer_none">עדיין לא נמצאו תוכנות שהותקנו. הפעילו את ההתקנה, השלימו אותה עד הסוף, ונסו שוב.</string>
+    <string name="wd_installer_shortcut">קיצור דרך שההתקנה יצרה</string>
+    <string name="wd_installer_done">התוכנה מוכנה: %1$s</string>
+    <string name="wd_installer_failed">לא הצלחתי לקרוא את הקובץ שנבחר</string>
     <string name="wd_debug_logs">יומני ניפוי שגיאות</string>
     <string name="wd_debug_logs_desc">שמירת פלט Wine ו-Box64 לצורך איתור בעיות</string>
     <string name="wd_advanced">ממשק מתקדם (Winlator)</string>

@@ -15,7 +15,7 @@ android {
         minSdkVersion 26
         // targetSdk 28 is required: Wine/Box64 binaries are executed from the app data dir.
         targetSdkVersion 28
-        versionCode 3
+        versionCode 4
         versionName "0.3.0-alpha.1"
     }
 
@@ -70,6 +70,7 @@ android {
         // Robolectric renders the real Compose screens on the JVM (UI tests + screenshots).
         unitTests.includeAndroidResources = true
         unitTests.all {
+            environment 'LC_ALL', 'C.UTF-8'
             systemProperty 'roborazzi.test.record', 'true'
             systemProperty 'robolectric.graphicsMode', 'NATIVE'
             systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'

@@ -36,6 +36,13 @@ for ARCH in x64 x86; do
   if [ $rc -ne 0 ] || ! grep -q "^PASS" "$OUT/wdtest-$ARCH.log"; then echo "FAIL wdtest-$ARCH (exit $rc)"; FAIL=1; else echo "PASS wdtest-$ARCH"; fi
 done
 
+for ARCH in x64 x86; do
+  echo "== Hebrew text in every common font + Hebrew code page ($ARCH)"
+  ( cd "$C/wdtests/$ARCH" && timeout 1200 bash -c "source '$HERE/env.sh'; wine wdfonts.exe" ) > "$OUT/wdfonts-$ARCH.log" 2>&1
+  tr -d '\r' < "$OUT/wdfonts-$ARCH.log" | grep -E "^FAIL" | sed "s/^/  [$ARCH] /"
+  if grep -q "^PASS wdfonts" "$OUT/wdfonts-$ARCH.log"; then echo "PASS wdfonts-$ARCH"; else echo "FAIL wdfonts-$ARCH"; FAIL=1; fi
+done
+
 echo "== isolation: Z: must not expose the runtime root"
 ( timeout 600 bash -c "source '$HERE/env.sh'; wine cmd /c 'if exist Z:\\opt\\wine (echo VISIBLE) else (echo HIDDEN)'" ) > "$OUT/isolation.log" 2>&1
 grep -q HIDDEN "$OUT/isolation.log" && echo "PASS isolation.z_drive" || { echo "FAIL isolation.z_drive"; cat "$OUT/isolation.log"; FAIL=1; }

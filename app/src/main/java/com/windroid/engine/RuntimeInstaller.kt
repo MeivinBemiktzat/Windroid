@@ -46,10 +46,8 @@ object RuntimeInstaller {
     /** Extracts Windroid's additions (fonts with Hebrew, he_IL locale) over the runtime. */
     private fun installOverlay(context: Context, rootDir: File): Boolean {
         if (!TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, OVERLAY_ASSET, rootDir)) return false
-        // Wine's own Tahoma lacks Hebrew and would win over the registry replacement; remove it.
-        File(rootDir, "opt/wine/share/wine/fonts").listFiles()?.forEach {
-            if (it.name.lowercase().startsWith("tahoma")) it.delete()
-        }
+        // Wine's fonts without Hebrew would win over the registry replacements; remove them.
+        HebrewFonts.cleanRuntime(rootDir)
         FileUtils.writeString(File(rootDir, OVERLAY_MARKER), OVERLAY_VERSION.toString())
         return true
     }

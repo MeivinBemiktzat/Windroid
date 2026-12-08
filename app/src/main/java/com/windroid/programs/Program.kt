@@ -34,6 +34,8 @@ data class Program(
     val sizeBytes: Long = 0,
     /** True once the user confirmed running a program from an unknown source. */
     val trustConfirmed: Boolean = false,
+    /** The entry is an installer: after it ran, the user picks the installed program (InstalledPrograms). */
+    val setupPending: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("name", name); put("windowsPath", windowsPath); put("unixPath", unixPath)
@@ -42,7 +44,7 @@ data class Program(
         put("launchCount", launchCount); put("arguments", arguments); put("screenSize", screenSize)
         put("graphicsMode", graphicsMode.name); put("hebrewLocale", hebrewLocale)
         publisher?.let { put("publisher", it) }; version?.let { put("version", it) }
-        put("sizeBytes", sizeBytes); put("trustConfirmed", trustConfirmed)
+        put("sizeBytes", sizeBytes); put("trustConfirmed", trustConfirmed); put("setupPending", setupPending)
     }
 
     companion object {
@@ -76,6 +78,7 @@ data class Program(
             version = o.optString("version").ifEmpty { null },
             sizeBytes = o.optLong("sizeBytes"),
             trustConfirmed = o.optBoolean("trustConfirmed"),
+            setupPending = o.optBoolean("setupPending"),
         )
     }
 }
