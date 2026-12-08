@@ -63,7 +63,9 @@ class ProgramManager(private val context: Context) {
                 }
             }
         }
-        return info to name
+        // DOS .COM programs have no header at all: recognised by the file name.
+        val dos = info.kind == PeKind.NOT_PE && name.endsWith(".com", true) && PeAnalyzer.looksLikeComProgram(info, name)
+        return (if (dos) PeInfo(kind = PeKind.DOS16) else info) to name
     }
 
     fun displayName(source: Source): String = when (source) {
@@ -122,7 +124,7 @@ class ProgramManager(private val context: Context) {
             if (!exe.isFile) throw AddException(AddException.Reason.COPY_FAILED)
             onProgress(96)
 
-            val program = Program(
+            val base = Program(
                 id = id,
                 name = name.trim().take(60),
                 windowsPath = "C:\\Programs\\$safeName\\" + exeName.replace('/', '\\'),
@@ -138,7 +140,10 @@ class ProgramManager(private val context: Context) {
                 sizeBytes = programDir.walkTopDown().filter { it.isFile }.sumOf { it.length() },
                 hebrewLocale = true,
                 setupPending = info.installer != InstallerType.NONE || info.kind == PeKind.MSI,
+                components = com.windroid.engine.Components.suggested(info.imports, info.isDotNet),
+                isDos = info.kind == PeKind.DOS16,
             )
+            val program = withProfiles(base, exe.name, info)
             repository.programDir(id).mkdirs()
             icon?.let { bmp -> repository.iconFile(id).outputStream().use { Bitmap.createScaledBitmap(bmp, 192, 192, true).compress(Bitmap.CompressFormat.PNG, 100, it) } }
             repository.put(program)
@@ -151,6 +156,12 @@ class ProgramManager(private val context: Context) {
             throw AddException(reason, e)
         }
     }
+
+    /** Applies the matching ready-made compatibility profiles (CompatProfiles). */
+    private fun withProfiles(program: Program, fileName: String, info: PeInfo): Program = runCatching {
+        val profiles = CompatProfiles.load(context)
+        profiles.apply(program, profiles.match(fileName, info))
+    }.getOrDefault(program)
 
     private fun sanitize(fileName: String) = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_")
 
@@ -227,13 +238,32 @@ class ProgramManager(private val context: Context) {
             repository.iconFile(program.id).outputStream().use { Bitmap.createScaledBitmap(bmp, 192, 192, true).compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         return repository.update(program.id) {
-            it.copy(
+            withProfiles(it.copy(
                 name = name, windowsPath = choice.windowsPath, unixPath = choice.file.absolutePath,
                 arch = info.arch, isDotNet = info.isDotNet, isConsole = info.subsystem == PeSubsystem.CONSOLE,
                 publisher = info.companyName ?: it.publisher, version = info.fileVersion ?: it.version,
                 setupPending = false,
-            )
+                components = it.components + com.windroid.engine.Components.suggested(info.imports, info.isDotNet),
+            ), choice.file.name, info)
         } ?: program
+    }
+
+    /** Windows path (C:\...) of a file inside [container]'s drive C. */
+    private fun windowsPathOf(container: Container, file: File): String {
+        val driveC = File(container.rootDir, ".wine/drive_c").canonicalFile
+        return "C:\\" + file.canonicalFile.relativeTo(driveC).path.replace('/', '\\')
+    }
+
+    /**
+     * Copies a file opened from another app ("Open with") into the program's environment
+     * (C:\users\xuser\Documents\Windroid) so the program can open it. Returns the copy.
+     */
+    fun importFile(program: Program, uri: Uri): File? {
+        val container = container(program) ?: return null
+        val dir = File(container.rootDir, ".wine/drive_c/users/xuser/Documents/Windroid").apply { mkdirs() }
+        val name = sanitize(queryName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file")
+        val dest = File(dir, name)
+        return runCatching { copyUri(uri, dest); dest }.getOrNull()
     }
 
     fun container(program: Program): Container? = ContainerManager(context).getContainerById(program.containerId)
@@ -242,7 +272,7 @@ class ProgramManager(private val context: Context) {
      * Applies the program's settings to its environment and returns the intent that runs it in
      * Windroid's display activity (engine process, its own Android task with the program's name/icon).
      */
-    fun launchIntent(program: Program, device: DeviceInfo): Intent? {
+    fun launchIntent(program: Program, device: DeviceInfo, preset: LaunchPreset? = null, openFile: File? = null): Intent? {
         val manager = ContainerManager(context)
         val container = manager.getContainerById(program.containerId) ?: return null
         applySettings(program, container, device)
@@ -253,20 +283,37 @@ class ProgramManager(private val context: Context) {
             data = Uri.parse("windroid://program/${program.id}")
             putExtra("container_id", container.id)
             putExtra("exec_path", program.unixPath)
-            if (program.arguments.isNotBlank()) putExtra(EXTRA_EXEC_ARGS, program.arguments)
+            val args = listOfNotNull(
+                (preset?.arguments ?: program.arguments).takeIf { it.isNotBlank() },
+                openFile?.let { "\"" + windowsPathOf(container, it) + "\"" },
+            ).joinToString(" ")
+            if (args.isNotBlank()) putExtra(EXTRA_EXEC_ARGS, args)
             putExtra(LaunchActivity.EXTRA_STANDALONE, true)
             putExtra(EXTRA_PROGRAM_ID, program.id)
             putExtra(EXTRA_PROGRAM_NAME, program.name)
+            putExtra(EXTRA_FIT_WINDOWS, program.fitWindows)
+            putExtra(EXTRA_DOTNET, program.isDotNet || "dotnet" in program.components)
+            // An installer's windows are its own wizard pages: never maximized.
+            putExtra(EXTRA_MAXIMIZE, program.maximizeWindow && !program.setupPending)
+            putExtra(EXTRA_KEY_BUTTONS, program.keyButtons.toTypedArray())
+            putExtra(EXTRA_ORIENTATION, program.orientation)
+            putExtra(EXTRA_GAMEPAD_MODE, program.gamepadMode)
+            putExtra(EXTRA_DOS, program.isDos)
         }
     }
 
     private fun applySettings(program: Program, container: Container, device: DeviceInfo) {
         container.setScreenSize(when {
+            program.isDos -> com.windroid.engine.DosSupport.SCREEN_SIZE
             program.screenSize != "native" -> program.screenSize
+            program.orientation == Program.ORIENTATION_PORTRAIT -> portraitScreenSize(program.graphicsMode == GraphicsMode.LITE || device.tier == DeviceInfo.Tier.LOW)
             program.graphicsMode == GraphicsMode.LITE || device.tier == DeviceInfo.Tier.LOW -> screenSizeWithHeight(LITE_HEIGHT)
             else -> nativeScreenSize()
         })
-        container.setDesktopTheme(com.windroid.engine.DesktopWallpaper.desktopTheme(context))
+        val dark = com.windroid.engine.WindowStyle.isDark(context)
+        container.setDesktopTheme(com.windroid.engine.DesktopWallpaper.desktopTheme(context, dark))
+        com.windroid.engine.WindowStyle.apply(container.rootDir, dark, com.windroid.engine.WindowStyle.frames(context))
+        container.setWinComponents(com.windroid.engine.Components.winComponents(program.components))
         container.setDXWrapper(when (program.graphicsMode) {
             GraphicsMode.LITE -> DXWrappers.WINED3D
             GraphicsMode.PERFORMANCE -> DXWrappers.DXVK
@@ -299,6 +346,22 @@ class ProgramManager(private val context: Context) {
         return "${width}x$height"
     }
 
+    /**
+     * A tall desktop for portrait mode with the screen's aspect ratio: at least [PORTRAIT_WIDTH]
+     * pixels wide (narrower than that, most windows would not fit), scaled to the phone's screen.
+     */
+    private fun portraitScreenSize(lite: Boolean): String {
+        val dm = context.resources.displayMetrics
+        val long = maxOf(dm.widthPixels, dm.heightPixels).toFloat()
+        val short = minOf(dm.widthPixels, dm.heightPixels).toFloat()
+        if (short <= 0f) return "800x1422"
+        var width = if (lite) PORTRAIT_WIDTH else maxOf(PORTRAIT_WIDTH, short.toInt())
+        width -= width % 2
+        var height = Math.round(width * long / short)
+        height -= height % 2
+        return "${width}x$height"
+    }
+
     fun remove(program: Program) {
         ContainerManager(context).let { m -> m.getContainerById(program.containerId)?.let { m.removeContainer(it) } }
         repository.remove(program.id)
@@ -313,6 +376,15 @@ class ProgramManager(private val context: Context) {
         const val EXTRA_PROGRAM_ID = "windroid_program_id"
         const val EXTRA_PROGRAM_NAME = "windroid_program_name"
         const val EXTRA_EXEC_ARGS = "windroid_exec_args"
+        const val EXTRA_FIT_WINDOWS = "windroid_fit_windows"
+        const val EXTRA_MAXIMIZE = "windroid_maximize"
+        const val EXTRA_DOTNET = "windroid_dotnet"
+        const val EXTRA_PRESET_ID = "windroid_preset_id"
+        const val EXTRA_KEY_BUTTONS = "windroid_key_buttons"
+        const val EXTRA_ORIENTATION = "windroid_orientation"
+        const val EXTRA_GAMEPAD_MODE = "windroid_gamepad_mode"
+        const val EXTRA_DOS = "windroid_dos"
+        const val PORTRAIT_WIDTH = 800
         /** Shortest desktop height: fits windows made for 1024x768, the classic Windows screen. */
         const val MIN_HEIGHT = 768
         /** Light mode / weak devices: as tall as needed for such windows, but no more. */

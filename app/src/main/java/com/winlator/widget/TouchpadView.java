@@ -13,6 +13,7 @@ import android.widget.FrameLayout;
 import com.winlator.core.AppUtils;
 import com.winlator.math.Mathf;
 import com.winlator.math.XForm;
+import com.winlator.renderer.GLRenderer;
 import com.winlator.renderer.ViewTransformation;
 import com.winlator.winhandler.MouseEventFlags;
 import com.winlator.winhandler.WinHandler;
@@ -40,6 +41,14 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private final XServer xServer;
     private Runnable fourFingersTapCallback;
     private final float[] xform = XForm.getInstance();
+    // Windroid gestures: long press = right click, pinch = zoom in/out.
+    public static final short LONG_PRESS_MILLISECONDS = 600;
+    private boolean longPressRightClick = false;
+    private boolean pinchZoom = false;
+    private boolean pinching = false;
+    private float pinchBaseZoom = 1.0f;
+    private Finger longPressFinger = null;
+    private final Runnable longPressAction = this::onLongPress;
 
     public TouchpadView(Context context, XServer xServer, boolean capturePointerOnExternalMouse) {
         super(context);
@@ -95,20 +104,43 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         private int lastX;
         private int lastY;
         private final long touchTime;
+        private float rawX, rawY;
+        private final float rawStartX, rawStartY;
+        private boolean longPressed = false;
+        // The zoom in effect when the finger landed: the screen point under the finger is mapped
+        // through it, so touching works the same when zoomed in.
+        private final float zoom, offsetX, offsetY;
 
         public Finger(float x, float y) {
-            float[] transformedPoint = XForm.transformPoint(xform, x, y);
+            GLRenderer renderer = xServer.getRenderer();
+            zoom = renderer != null ? renderer.lastZoom : 1.0f;
+            offsetX = renderer != null ? renderer.lastOffsetX : 0;
+            offsetY = renderer != null ? renderer.lastOffsetY : 0;
+            float[] transformedPoint = toScreen(x, y);
             this.x = this.startX = this.lastX = (int)transformedPoint[0];
             this.y = this.startY = this.lastY = (int)transformedPoint[1];
+            rawX = rawStartX = x;
+            rawY = rawStartY = y;
             touchTime = System.currentTimeMillis();
+        }
+
+        private float[] toScreen(float x, float y) {
+            float[] p = XForm.transformPoint(xform, x, y);
+            if (zoom != 1.0f) {
+                p[0] = (p[0] + offsetX) / zoom;
+                p[1] = (p[1] + offsetY) / zoom;
+            }
+            return p;
         }
 
         public void update(float x, float y) {
             lastX = this.x;
             lastY = this.y;
-            float[] transformedPoint = XForm.transformPoint(xform, x, y);
+            float[] transformedPoint = toScreen(x, y);
             this.x = (int)transformedPoint[0];
             this.y = (int)transformedPoint[1];
+            rawX = x;
+            rawY = y;
         }
 
         private int deltaX() {
@@ -151,6 +183,17 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 scrolling = false;
                 fingers[pointerId] = new Finger(event.getX(actionIndex), event.getY(actionIndex));
                 numFingers++;
+                removeCallbacks(longPressAction);
+                longPressFinger = null;
+                if (numFingers == 1 && longPressRightClick) {
+                    longPressFinger = fingers[pointerId];
+                    postDelayed(longPressAction, LONG_PRESS_MILLISECONDS);
+                }
+                if (numFingers == 2) {
+                    pinching = false;
+                    GLRenderer renderer = xServer.getRenderer();
+                    pinchBaseZoom = renderer != null ? renderer.getMagnifierZoom() : 1.0f;
+                }
                 // Windroid: in touch-point mode the cursor jumps to the finger as soon as it lands.
                 if (moveCursorToTouchpoint && numFingers == 1 && isEnabled()) {
                     xServer.injectPointerMove(fingers[pointerId].x, fingers[pointerId].y);
@@ -190,6 +233,9 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
             case MotionEvent.ACTION_CANCEL:
                 for (byte i = 0; i < MAX_FINGERS; i++) fingers[i] = null;
                 numFingers = 0;
+                removeCallbacks(longPressAction);
+                longPressFinger = null;
+                pinching = false;
                 break;
         }
 
@@ -197,9 +243,18 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     }
 
     private void handleFingerUp(Finger finger1) {
+        if (finger1 == longPressFinger) {
+            removeCallbacks(longPressAction);
+            longPressFinger = null;
+        }
+        if (pinching) {
+            if (numFingers <= 1) pinching = false;
+            releasePointerButtonLeft(finger1);
+            return;
+        }
         switch (numFingers) {
             case 1:
-                if (finger1.isTap()) {
+                if (finger1.isTap() && !finger1.longPressed) {
                     if (moveCursorToTouchpoint) xServer.injectPointerMove(finger1.x, finger1.y);
                     pressPointerButtonLeft(finger1);
                 }
@@ -226,7 +281,20 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         if (!isEnabled()) return;
         boolean skipPointerMove = false;
 
+        if (longPressFinger != null && longPressFinger.travelDistance() >= MAX_TAP_TRAVEL_DISTANCE * 2) {
+            removeCallbacks(longPressAction);
+            longPressFinger = null;
+        }
+        if (pinching) {
+            Finger other = findSecondFinger(finger1);
+            if (other != null) updatePinch(finger1, other);
+            return;
+        }
+
         Finger finger2 = numFingers == 2 ? findSecondFinger(finger1) : null;
+        if (finger2 != null && pinchZoom && !scrolling && !xServer.pointer.isButtonPressed(Pointer.Button.BUTTON_LEFT) && updatePinch(finger1, finger2)) {
+            return;
+        }
         if (finger2 != null) {
             final float resolutionScale = 1000.0f / Math.min(xServer.screenInfo.width, xServer.screenInfo.height);
             float currDistance = (float)Math.hypot(finger1.x - finger2.x, finger1.y - finger2.y) * resolutionScale;
@@ -238,13 +306,15 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                     xServer.injectPointerButtonPress(Pointer.Button.BUTTON_SCROLL_DOWN);
                     xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_SCROLL_DOWN);
                     scrollAccumY = 0;
+                    scrolling = true;
                 }
                 else if (scrollAccumY > 100) {
                     xServer.injectPointerButtonPress(Pointer.Button.BUTTON_SCROLL_UP);
                     xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_SCROLL_UP);
                     scrollAccumY = 0;
+                    scrolling = true;
                 }
-                scrolling = true;
+                if (!pinchZoom || Math.abs(scrollAccumY) > 30) scrolling = true;
             }
             else if (currDistance >= MAX_TWO_FINGERS_SCROLL_DISTANCE && !xServer.pointer.isButtonPressed(Pointer.Button.BUTTON_LEFT) &&
                      finger2.travelDistance() < MAX_TAP_TRAVEL_DISTANCE) {
@@ -268,6 +338,47 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 else xServer.injectPointerMoveDelta(dx, dy);
             }
         }
+    }
+
+    private void onLongPress() {
+        Finger f = longPressFinger;
+        longPressFinger = null;
+        if (f == null || numFingers != 1 || f.travelDistance() >= MAX_TAP_TRAVEL_DISTANCE * 2 || !isEnabled() || !pointerButtonRightEnabled) return;
+        if (moveCursorToTouchpoint) xServer.injectPointerMove(f.x, f.y);
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        xServer.injectPointerButtonPress(Pointer.Button.BUTTON_RIGHT);
+        postDelayed(() -> xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_RIGHT), 30);
+        f.longPressed = true;
+    }
+
+    /** Two fingers moving apart or together zoom in/out (1x-3x). Returns true while pinching. */
+    private boolean updatePinch(Finger a, Finger b) {
+        float startDistance = (float)Math.hypot(a.rawStartX - b.rawStartX, a.rawStartY - b.rawStartY);
+        float distance = (float)Math.hypot(a.rawX - b.rawX, a.rawY - b.rawY);
+        if (startDistance < 1) return false;
+        float ratio = distance / startDistance;
+        if (!pinching) {
+            float minMove = MAX_TAP_TRAVEL_DISTANCE * 3 * getResources().getDisplayMetrics().density;
+            float movedA = (float)Math.hypot(a.rawX - a.rawStartX, a.rawY - a.rawStartY);
+            float movedB = (float)Math.hypot(b.rawX - b.rawStartX, b.rawY - b.rawStartY);
+            if (movedA < minMove || movedB < minMove || Math.abs(ratio - 1.0f) < 0.25f) return false;
+            pinching = true;
+        }
+        GLRenderer renderer = xServer.getRenderer();
+        if (renderer != null) {
+            float zoom = Mathf.clamp(pinchBaseZoom * ratio, 1.0f, 3.0f);
+            if (zoom < 1.08f) zoom = 1.0f;
+            renderer.setMagnifierZoom(zoom);
+        }
+        return true;
+    }
+
+    public void setLongPressRightClick(boolean enabled) {
+        this.longPressRightClick = enabled;
+    }
+
+    public void setPinchZoom(boolean enabled) {
+        this.pinchZoom = enabled;
     }
 
     public void mouseMove(float x, float y, int action) {

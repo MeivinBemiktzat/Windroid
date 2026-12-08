@@ -82,6 +82,7 @@ fun ProgramDetailsScreen(
     onOpenFiles: () -> Unit,
     onDelete: () -> Unit,
     onSetupCompleted: (Program) -> Unit = {},
+    onRunPreset: (String) -> Unit = {},
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     var args by remember(program.id) { mutableStateOf(program.arguments) }
@@ -108,6 +109,7 @@ fun ProgramDetailsScreen(
                     SetupCard(program, manager, onRun, onSetupCompleted)
                 }
                 else Button(onClick = onRun, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.wd_run)) }
+                if (!program.setupPending) ProblemsCard(program, manager, onSave, onRun)
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (inAppList) OutlinedButton(onClick = onRemoveFromAppList) { Icon(Icons.Outlined.Apps, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.wd_remove_app_entry)) }
@@ -157,6 +159,7 @@ fun ProgramDetailsScreen(
                     label = { Text(stringResource(R.string.wd_arguments)) }, modifier = Modifier.fillMaxWidth(),
                     trailingIcon = { if (args != program.arguments) TextButton(onClick = { onSave(program.copy(arguments = args)) }) { Text(stringResource(R.string.wd_ok)) } },
                 )
+                if (!program.setupPending) ProgramExtras(program, manager, onSave, onRunPreset)
                 Spacer(Modifier.height(20.dp))
                 OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error); Spacer(Modifier.width(6.dp))

@@ -136,6 +136,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     public int frameRatingWindowId = -1;
     private Win32AppWorkarounds win32AppWorkarounds;
     private String screenEffectProfile;
+    // Windroid: tools over the program, controller templates, second screen, PC mode.
+    private com.windroid.engine.ProgramOverlay programOverlay;
+    private com.windroid.engine.input.GamepadMapper gamepadMapper;
+    private com.windroid.engine.ExternalDisplay.Screen externalScreen;
+    private kotlin.jvm.functions.Function0<kotlin.Unit> stopWatchingExternalDisplay;
+    private com.windroid.engine.PcModeDetector pcModeDetector;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -145,6 +151,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         AppUtils.keepScreenOn(this);
         setContentView(R.layout.xserver_display_activity);
         ForegroundService.startSession(this);
+        applyWindroidOrientation();
 
         final PreloaderDialog preloaderDialog = new PreloaderDialog(this);
         preferences = PreferenceManager.getDefaultSharedPreferences(this);
@@ -236,7 +243,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         inputControlsManager = new InputControlsManager(this);
         xServer = new XServer(this, screenInfo);
         xServer.setWinHandler(winHandler);
-        final boolean[] flags = {false, shortcut != null || getIntent().hasExtra("exec_path")};
+        // Winlator hides the Wine desktop for shortcuts; Windroid programs keep it: it shows the wallpaper around the program.
+        final boolean windroidProgram = isWindroidProgram();
+        final boolean[] flags = {false, !windroidProgram && (shortcut != null || getIntent().hasExtra("exec_path"))};
         xServer.windowManager.addOnWindowModificationListener(new WindowManager.OnWindowModificationListener() {
             @Override
             public void onUpdateWindowContent(Window window) {
@@ -270,6 +279,18 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         Executors.newSingleThreadExecutor().execute(() -> {
             if (!isGenerateWineprefix()) {
+                if (getIntent().getBooleanExtra(com.windroid.programs.ProgramManager.EXTRA_DOTNET, false) &&
+                    !com.windroid.engine.DotNetSupport.isInstalled(this)) {
+                    // .NET programs: Wine Mono is unpacked once, the first time one runs.
+                    preloaderDialog.showOnUiThread(R.string.wd_preparing_dotnet);
+                    com.windroid.engine.DotNetSupport.ensureInstalled(this);
+                    preloaderDialog.showOnUiThread(R.string.starting_up);
+                }
+                if (isDosProgram() && !com.windroid.engine.DosSupport.isInstalled(this)) {
+                    preloaderDialog.showOnUiThread(R.string.wd_preparing_dos);
+                    com.windroid.engine.DosSupport.ensureInstalled(this);
+                    preloaderDialog.showOnUiThread(R.string.starting_up);
+                }
                 setupWineSystemFiles();
                 extractGraphicsDriverFiles();
                 changeWineAudioDriver();
@@ -342,6 +363,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     protected void onDestroy() {
+        if (pcModeDetector != null) pcModeDetector.stop();
+        if (gamepadMapper != null) gamepadMapper.release();
+        if (stopWatchingExternalDisplay != null) stopWatchingExternalDisplay.invoke();
+        if (externalScreen != null) externalScreen.dismiss();
         winHandler.stop();
         if (environment != null) environment.stopEnvironmentComponents();
         ForegroundService.stopSession(this);
@@ -437,6 +462,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             // Windroid: started from the home screen or a file manager - close like a regular app.
             com.windroid.engine.EngineSession.onExit(this);
             ForegroundService.stopSession(this);
+            if (isWindroidProgram()) {
+                // Something went wrong: the program's page opens with an explanation and a fix.
+                Intent report = com.windroid.engine.RunReport.finish(this, container.getExtra("windroidProgramId"), container.getRootDir());
+                if (report != null) try { startActivity(report); } catch (Exception e) {}
+            }
             finishAndRemoveTask();
             Runtime.getRuntime().exit(0);
             return;
@@ -474,13 +504,19 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
 
         String desktopTheme = container.getDesktopTheme();
-        if (!(desktopTheme+","+xServer.screenInfo).equals(container.getExtra("desktopTheme"))) {
+        boolean wallpaperMissing = desktopTheme.contains(","+WineThemeManager.BackgroundType.IMAGE+",") &&
+                                   !new File(rootFS.getRootDir(), RootFS.USER_CACHE_PATH+"/wallpaper.bmp").isFile();
+        if (wallpaperMissing || !(desktopTheme+","+xServer.screenInfo).equals(container.getExtra("desktopTheme"))) {
             WineThemeManager.apply(this, new WineThemeManager.ThemeInfo(desktopTheme), xServer.screenInfo);
             container.putExtra("desktopTheme", desktopTheme+","+xServer.screenInfo);
             containerDataChanged = true;
         }
 
         com.windroid.engine.PrefixDefaults.applyIfNeeded(container);
+        if (isWindroidProgram()) {
+            com.windroid.engine.WdHelper.install(this, container.getRootDir());
+            if (com.windroid.engine.DotNetSupport.isInstalled(this)) com.windroid.engine.DotNetSupport.linkIntoEnvironment(this, container.getRootDir());
+        }
         WineStartMenuCreator.create(this, container);
         WineUtils.createDosdevicesSymlinks(container, true);
 
@@ -511,7 +547,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         boolean enableWineDebug = preferences.getBoolean("enable_wine_debug", false);
         String wineDebugChannels = preferences.getString("wine_debug_channels", SettingsFragment.DEFAULT_WINE_DEBUG_CHANNELS);
-        envVars.put("WINEDEBUG", enableWineDebug && !wineDebugChannels.isEmpty() ? "+"+wineDebugChannels.replace(",", ",+") : "-all");
+        envVars.put("WINEDEBUG", enableWineDebug && !wineDebugChannels.isEmpty() ? "+"+wineDebugChannels.replace(",", ",+") :
+                                 isWindroidProgram() ? com.windroid.engine.ProblemDetector.WINEDEBUG : "-all");
+        if (isWindroidProgram()) ProcessHelper.addDebugCallback(com.windroid.engine.RunReport::onOutputLine);
 
         FileUtils.clear(rootFS.getTmpDir());
 
@@ -524,6 +562,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             String desktopName = shortcut != null || getIntent().hasExtra("exec_path") ? com.windroid.engine.PrefixDefaults.DESKTOP_NAME : "shell";
             String guestExecutable = "wine explorer /desktop="+desktopName+","+xServer.screenInfo+" "+getWineStartCommand();
             guestProgramLauncherComponent.setGuestExecutable(guestExecutable);
+            if (isDosProgram()) {
+                // Windroid: DOS programs run in DOSBox (native), not in Wine.
+                String args = getIntent().getStringExtra(com.windroid.programs.ProgramManager.EXTRA_EXEC_ARGS);
+                String dosLibraryPath = com.windroid.engine.DosSupport.libraryPath(imageFs(), rootFS.getLibDir().getPath());
+                guestProgramLauncherComponent.setNativeCommand(
+                    com.windroid.engine.DosSupport.prepare(imageFs(), container.getRootDir(), getIntent().getStringExtra("exec_path"), args != null ? args : "", dosLibraryPath),
+                    dosLibraryPath);
+                envVars.put("SDL_VIDEO_CENTERED", "1");
+            }
 
             envVars.putAll(container.getEnvVars());
             if (shortcut != null) envVars.putAll(shortcut.getExtra("envVars"));
@@ -600,13 +647,40 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         renderer.setForceWindowsFullscreen(shortcut != null && shortcut.getExtra("forceFullscreen", "0").equals("1"));
 
         xServer.setRenderer(renderer);
-        rootView.addView(xServerView);
+        boolean onExternalDisplay = false;
+        android.view.Display externalDisplay = isWindroidProgram() ? com.windroid.engine.ExternalDisplay.INSTANCE.find(this) : null;
+        if (externalDisplay != null) {
+            try {
+                externalScreen = new com.windroid.engine.ExternalDisplay.Screen(this, externalDisplay);
+                externalScreen.show();
+                externalScreen.getRoot().addView(xServerView);
+                onExternalDisplay = true;
+                stopWatchingExternalDisplay = com.windroid.engine.ExternalDisplay.INSTANCE.watch(this, externalDisplay, () -> {
+                    // The second screen was disconnected: bring the program back to the phone.
+                    externalScreen.getRoot().removeView(xServerView);
+                    externalScreen = null;
+                    rootView.addView(xServerView, 0);
+                    touchpadView.setMoveCursorToTouchpoint(preferences.getBoolean("move_cursor_to_touchpoint", true));
+                    return kotlin.Unit.INSTANCE;
+                });
+            }
+            catch (RuntimeException e) {
+                externalScreen = null;
+                if (xServerView.getParent() != null) ((android.view.ViewGroup)xServerView.getParent()).removeView(xServerView);
+            }
+        }
+        if (!onExternalDisplay) rootView.addView(xServerView);
 
         globalCursorSpeed = preferences.getFloat("cursor_speed", 1.0f);
         capturePointerOnExternalMouse = preferences.getBoolean("capture_pointer_on_external_mouse", true);
         touchpadView = new TouchpadView(this, xServer, capturePointerOnExternalMouse);
         touchpadView.setSensitivity(globalCursorSpeed);
-        touchpadView.setMoveCursorToTouchpoint(preferences.getBoolean("move_cursor_to_touchpoint", true));
+        // On a second screen the phone is a touchpad: the cursor moves with the finger, relatively.
+        touchpadView.setMoveCursorToTouchpoint(!onExternalDisplay && preferences.getBoolean("move_cursor_to_touchpoint", true));
+        if (isWindroidProgram()) {
+            touchpadView.setLongPressRightClick(true);
+            touchpadView.setPinchZoom(true);
+        }
         touchpadView.setFourFingersTapCallback(() -> {
             if (!drawerLayout.isDrawerOpen(GravityCompat.START)) drawerLayout.openDrawer(GravityCompat.START);
         });
@@ -640,6 +714,50 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         if (MainActivity.DEBUG_MODE) rootView.addView(AppUtils.createDebugMsgTextView(this));
         AppUtils.observeSoftKeyboardVisibility(drawerLayout, renderer::setScreenOffsetYRelativeToCursor);
+        if (isWindroidProgram()) setupWindroidTools(rootView, renderer, onExternalDisplay);
+    }
+
+    private boolean isDosProgram() {
+        return isWindroidProgram() && getIntent().getBooleanExtra(com.windroid.programs.ProgramManager.EXTRA_DOS, false);
+    }
+
+    private File imageFs() {
+        return rootFS.getRootDir();
+    }
+
+    private void applyWindroidOrientation() {
+        String orientation = getIntent().getStringExtra(com.windroid.programs.ProgramManager.EXTRA_ORIENTATION);
+        if (orientation == null) return;
+        switch (orientation) {
+            case com.windroid.programs.Program.ORIENTATION_PORTRAIT:
+                setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+                break;
+            case com.windroid.programs.Program.ORIENTATION_AUTO:
+                setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+                break;
+            default:
+                setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        }
+    }
+
+    private void setupWindroidTools(FrameLayout rootView, GLRenderer renderer, boolean onExternalDisplay) {
+        String[] keyButtons = getIntent().getStringArrayExtra(com.windroid.programs.ProgramManager.EXTRA_KEY_BUTTONS);
+        programOverlay = new com.windroid.engine.ProgramOverlay(this, xServer, renderer,
+            keyButtons != null ? java.util.Arrays.asList(keyButtons) : new ArrayList<>(),
+            () -> { if (!drawerLayout.isDrawerOpen(GravityCompat.START)) drawerLayout.openDrawer(GravityCompat.START); return kotlin.Unit.INSTANCE; });
+        rootView.addView(programOverlay, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        gamepadMapper = new com.windroid.engine.input.GamepadMapper(xServer,
+            com.windroid.engine.input.GamepadMapper.Mode.Companion.of(getIntent().getStringExtra(com.windroid.programs.ProgramManager.EXTRA_GAMEPAD_MODE)));
+
+        pcModeDetector = new com.windroid.engine.PcModeDetector(this, (active) -> {
+            programOverlay.setPcMode(active);
+            if (!onExternalDisplay) touchpadView.setMoveCursorToTouchpoint(!active && preferences.getBoolean("move_cursor_to_touchpoint", true));
+            AppUtils.showToast(this, active ? R.string.wd_pc_mode_on : R.string.wd_pc_mode_off);
+            return kotlin.Unit.INSTANCE;
+        });
+        pcModeDetector.start();
+        if (onExternalDisplay) AppUtils.showToast(this, R.string.wd_external_display_on);
     }
 
     private void showInputControlsDialog() {
@@ -803,11 +921,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (gamepadMapper != null && gamepadMapper.onGenericMotionEvent(event)) return true;
         return !winHandler.onGenericMotionEvent(event) && !touchpadView.onExternalMouseEvent(event) && super.dispatchGenericMotionEvent(event);
     }
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (gamepadMapper != null && gamepadMapper.onKeyEvent(event)) return true;
         return (!inputControlsView.onKeyEvent(event) && !winHandler.onKeyEvent(event) && xServer.keyboard.onKeyEvent(event)) ||
                (!ExternalController.isGameController(event.getDevice()) && super.dispatchKeyEvent(event));
     }
@@ -959,7 +1079,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         return getIntent().getBooleanExtra("generate_wineprefix", false);
     }
 
+    private boolean isWindroidProgram() {
+        return container != null && !container.getExtra("windroidProgramId").isEmpty();
+    }
+
     private String getWineStartCommand() {
+        boolean windroidArgsDone = false;
         String cmdArgs = "";
         String execPath = null;
         String execArgs = "";
@@ -993,15 +1118,28 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 execArgs = filename.substring(spaceIndex+1)+execArgs;
                 filename = filename.substring(0, spaceIndex);
             }
-            if (filename.toLowerCase().endsWith(".msi")) {
-                // Windroid: Windows Installer packages run through msiexec.
+            boolean msi = filename.toLowerCase().endsWith(".msi");
+            if (isWindroidProgram()) {
+                // Windroid: started through wdhelper.exe (fits windows, skips stuck sub-installers).
+                Intent intent = getIntent();
+                String target = msi ? "msiexec.exe" : execPath;
+                String targetArgs = (msi ? "/i \""+execPath+"\"" : "")+execArgs;
+                String extra = intent.getStringExtra(com.windroid.programs.ProgramManager.EXTRA_EXEC_ARGS);
+                if (extra != null && !extra.trim().isEmpty()) targetArgs += " "+extra.trim();
+                cmdArgs = com.windroid.engine.WdHelper.command(StringUtils.escapeDOSPath(execDir), target, targetArgs,
+                        intent.getBooleanExtra(com.windroid.programs.ProgramManager.EXTRA_FIT_WINDOWS, true),
+                        intent.getBooleanExtra(com.windroid.programs.ProgramManager.EXTRA_MAXIMIZE, true));
+                windroidArgsDone = true;
+            }
+            else if (msi) {
+                // Windows Installer packages run through msiexec.
                 cmdArgs = "/dir "+StringUtils.escapeDOSPath(execDir)+" \"msiexec.exe\" /i \""+execPath+"\""+execArgs;
             }
             else cmdArgs = "/dir "+StringUtils.escapeDOSPath(execDir)+" \""+filename+"\""+execArgs;
         }
 
         String windroidArgs = getIntent().getStringExtra(com.windroid.programs.ProgramManager.EXTRA_EXEC_ARGS);
-        if (windroidArgs != null && !windroidArgs.trim().isEmpty() && !cmdArgs.isEmpty()) cmdArgs += " "+windroidArgs.trim();
+        if (!windroidArgsDone && windroidArgs != null && !windroidArgs.trim().isEmpty() && !cmdArgs.isEmpty()) cmdArgs += " "+windroidArgs.trim();
 
         if (cmdArgs.isEmpty()) cmdArgs = "/dir C:\\windows \"wfm.exe\"";
 

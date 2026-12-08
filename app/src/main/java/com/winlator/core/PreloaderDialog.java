@@ -32,7 +32,10 @@ public class PreloaderDialog {
     }
 
     public synchronized void show(int textResId) {
-        if (isShowing()) return;
+        if (isShowing()) {
+            ((TextView)dialog.findViewById(R.id.TextView)).setText(textResId);
+            return;
+        }
         close();
         if (dialog == null) create();
         ((TextView)dialog.findViewById(R.id.TextView)).setText(textResId);

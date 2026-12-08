@@ -11,7 +11,16 @@ xtst.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int,
 x11.XFlush.argtypes = [ctypes.c_void_p]
 dpy = x11.XOpenDisplay(None)
 if not dpy: sys.exit("cannot open display")
-kc = x11.XKeysymToKeycode(dpy, x11.XStringToKeysym(sys.argv[1].encode()))
+sym = x11.XStringToKeysym(sys.argv[1].encode())
+kc = x11.XKeysymToKeycode(dpy, sym)
+if not kc and sym:
+    # Not on the keyboard (e.g. a Hebrew letter as Unicode keysym "U05D0"): map it to a spare key
+    # code first, as Windroid's X server does for typed text (Keyboard.typeText).
+    kc = 254
+    syms = (ctypes.c_ulong * 1)(sym)
+    x11.XChangeKeyboardMapping.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+    x11.XChangeKeyboardMapping(dpy, kc, 1, syms, 1)
+    x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]; x11.XSync(dpy, 0); time.sleep(0.3)
 if not kc: sys.exit("no keycode for " + sys.argv[1])
 xtst.XTestFakeKeyEvent(dpy, kc, 1, 0); x11.XFlush(dpy); time.sleep(0.05)
 xtst.XTestFakeKeyEvent(dpy, kc, 0, 0); x11.XFlush(dpy)

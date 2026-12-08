@@ -25,3 +25,11 @@ The Java package name `com.winlator` was intentionally kept for compatibility wi
 ## Third-party components (bundled binaries)
 Wine (LGPL-2.1+), Box64 (MIT), Mesa (MIT), DXVK (zlib), VKD3D-Proton/VKD3D (LGPL-2.1),
 CNC DDraw (MIT), glibc (LGPL-2.1+), PulseAudio (LGPL-2.1+) and others as shipped by Winlator.
+
+Added by Windroid:
+* Wine Mono 10.1.0 (`assets/windroid/wine-mono.tar.xz`, MIT / LGPL and others, see the licenses inside the archive),
+  the Wine project's open-source .NET implementation, unpacked on first use.
+* DOSBox 0.74-3 (GPL-2.0+) with SDL 1.2 compat / SDL2 and the libraries it needs, ARM64 builds from Ubuntu 24.04
+  (`assets/windroid/dosbox.tar.xz`; copyright files in `opt/dosbox/licenses`). Source: https://www.dosbox.com and
+  the Ubuntu source packages of the same versions.
+* `wdhelper.exe` (built from `runtime/helper/wdhelper.c`, part of Windroid).

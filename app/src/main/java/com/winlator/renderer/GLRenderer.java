@@ -60,6 +60,8 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
     private int cursorForeColor = 0x000000;
     private boolean screenOffsetYRelativeToCursor = false;
     private float magnifierZoom = 1.0f;
+    // Windroid: the zoom/offset of the last frame, so touches can be mapped back to the screen.
+    public volatile float lastZoom = 1.0f, lastOffsetX = 0, lastOffsetY = 0;
     protected short surfaceWidth;
     protected short surfaceHeight;
     public final EffectComposer effectComposer = new EffectComposer(this);
@@ -145,6 +147,7 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
         }
 
         XForm.makeTransform(tmpXForm2, -pointerX, -pointerY, magnifierZoom, magnifierZoom, 0);
+        lastZoom = magnifierZoom; lastOffsetX = pointerX; lastOffsetY = pointerY;
 
         renderWindows();
         if (cursorVisible) renderCursor();

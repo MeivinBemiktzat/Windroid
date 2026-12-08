@@ -97,6 +97,23 @@
             </intent-filter>
         </activity>
 
+        <!-- "Open with": documents from any app open in a Windows program the user picks. -->
+        <activity android:name="com.windroid.ui.OpenWithActivity"
+            android:exported="true"
+            android:label="@string/wd_open_with_label"
+            android:theme="@style/Theme.Windroid.Translucent"
+            android:taskAffinity=""
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:mimeType="*/*"/>
+            </intent-filter>
+        </activity>
+
         <!-- Legacy: shortcuts pinned by Windroid 0.1 (Winlator containers). -->
         <activity android:name="com.winlator.LaunchActivity"
             android:label="@string/windroid_open_with"

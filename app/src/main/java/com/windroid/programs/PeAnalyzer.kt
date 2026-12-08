@@ -59,7 +59,7 @@ data class PeInfo(
         val notes = ArrayList<CompatNote>()
         when (kind) {
             PeKind.NOT_PE -> notes += CompatNote("not_windows_program", Severity.BLOCKER)
-            PeKind.DOS16 -> notes += CompatNote("dos_program", Severity.BLOCKER)
+            PeKind.DOS16 -> notes += CompatNote("dos_program", Severity.INFO)
             PeKind.NE16 -> notes += CompatNote("win16_program", Severity.BLOCKER)
             PeKind.DLL -> notes += CompatNote("dll_not_runnable", Severity.BLOCKER)
             PeKind.MSI -> notes += CompatNote("msi_installer", Severity.INFO)
@@ -85,7 +85,7 @@ data class PeInfo(
         return notes
     }
 
-    val isRunnable: Boolean get() = (kind == PeKind.EXE || kind == PeKind.MSI) && compatibilityNotes().none { it.severity == Severity.BLOCKER }
+    val isRunnable: Boolean get() = (kind == PeKind.EXE || kind == PeKind.MSI || kind == PeKind.DOS16) && compatibilityNotes().none { it.severity == Severity.BLOCKER }
 
     override fun equals(other: Any?) = other is PeInfo && other.toString() == toString() && other.iconIco.contentEquals(iconIco)
     override fun hashCode() = toString().hashCode()
@@ -109,7 +109,15 @@ object PeAnalyzer {
     /** Large installers keep headers and resources at the start; the tail is payload, so read at most this much. */
     private const val MAX_READ = 96L * 1024 * 1024
 
+    /** A .COM file (no header) is a DOS program if it fits in one 64 KB segment. */
+    fun looksLikeComProgram(info: PeInfo, fileName: String): Boolean = info.kind == PeKind.NOT_PE && fileName.endsWith(".com", true)
+
     fun analyze(file: File): PeInfo = RandomAccessFile(file, "r").use { raf ->
+        if (file.name.endsWith(".com", true) && raf.length() in 1..65280L) {
+            val first = raf.read()
+            raf.seek(0)
+            if (first != 'M'.code) return@use PeInfo(kind = PeKind.DOS16)
+        }
         val size = raf.length()
         val data = ByteArray(minOf(size, MAX_READ).toInt())
         raf.readFully(data)

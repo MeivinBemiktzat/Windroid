@@ -49,7 +49,7 @@ class RunProgramActivity : ComponentActivity() {
         val manager = ProgramManager(applicationContext)
         lifecycleScope.launch {
             val (result, launch) = withContext(Dispatchers.IO) {
-                ProgramLauncher.prepare(applicationContext, manager, id?.let { manager.repository.get(it) })
+                ProgramLauncher.prepare(applicationContext, manager, id?.let { manager.repository.get(it) }, intent.getStringExtra(ProgramManager.EXTRA_PRESET_ID))
             }
             when (result) {
                 is ProgramLauncher.Result.Started -> { launch?.let { startActivity(it) }; finish() }

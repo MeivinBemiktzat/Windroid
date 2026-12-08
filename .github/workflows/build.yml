@@ -22,7 +22,7 @@ jobs:
           java-version: '21'
       - name: Build test programs (mingw-w64)
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q mingw-w64 > /dev/null
+          sudo apt-get update -q && sudo apt-get install -y -q mingw-w64 mono-mcs libmono-system-windows-forms4.0-cil > /dev/null
           sh tests/exe/build.sh
       - name: Run unit and screen tests (PE analyzer, launcher APK builder, Compose screens)
         run: |
@@ -52,7 +52,7 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q mingw-w64 xvfb xdotool x11-xkb-utils x11-xserver-utils imagemagick zstd > /dev/null
+          sudo apt-get install -y -q mingw-w64 xvfb xdotool x11-xkb-utils x11-xserver-utils imagemagick zstd mono-mcs libmono-system-windows-forms4.0-cil nasm > /dev/null
       - name: Build test programs
         run: sh tests/exe/build.sh
       - name: Install runtime and create a program environment (as the app does)

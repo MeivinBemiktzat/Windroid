@@ -1,0 +1,23 @@
+{
+  "_comment": "Ready-made settings for known kinds of programs, applied when a program is added (CompatProfiles.kt). match: file names (lower case, * = anything) or words in the product name. Only settings listed are changed.",
+  "profiles": [
+    { "id": "dotnet", "title": ".NET program", "match": { "dotnet": true }, "settings": { "components": ["dotnet"] } },
+    { "id": "directdraw-game", "title": "Old game (DirectDraw)", "match": { "imports": ["ddraw.dll"] },
+      "settings": { "graphicsMode": "LITE", "screenSize": "800x600", "maximizeWindow": false } },
+    { "id": "direct3d9-game", "title": "Game (Direct3D 9)", "match": { "imports": ["d3d9.dll"] }, "settings": { "maximizeWindow": false } },
+    { "id": "opengl-app", "title": "OpenGL program", "match": { "imports": ["opengl32.dll"] }, "settings": { "graphicsMode": "LITE" } },
+    { "id": "notepadpp", "title": "Notepad++", "match": { "files": ["notepad++.exe"] }, "settings": { "fileTypes": ["txt", "ini", "log", "xml", "json", "csv"], "keyButtons": ["Ctrl+S", "Ctrl+F", "Ctrl+Z"] } },
+    { "id": "notepad2", "title": "Notepad2 / Notepad3", "match": { "files": ["notepad2.exe", "notepad3.exe"] }, "settings": { "fileTypes": ["txt", "ini", "log"] } },
+    { "id": "sumatra", "title": "SumatraPDF", "match": { "files": ["sumatrapdf*.exe"] }, "settings": { "fileTypes": ["pdf", "epub", "djvu", "xps", "cbz"] } },
+    { "id": "irfanview", "title": "IrfanView", "match": { "files": ["i_view32.exe", "i_view64.exe"] }, "settings": { "fileTypes": ["jpg", "jpeg", "png", "gif", "bmp", "tif", "tiff", "webp"] } },
+    { "id": "7zip", "title": "7-Zip", "match": { "files": ["7zfm.exe", "7zg.exe"] }, "settings": { "fileTypes": ["7z", "zip", "rar", "tar", "gz"] } },
+    { "id": "word-processor", "title": "Word processor", "match": { "files": ["winword.exe", "wordpad.exe", "abiword.exe"] }, "settings": { "fileTypes": ["doc", "docx", "rtf", "txt"], "keyButtons": ["Ctrl+S", "Ctrl+Z", "Ctrl+C", "Ctrl+V"] } },
+    { "id": "spreadsheet", "title": "Spreadsheet", "match": { "files": ["excel.exe"] }, "settings": { "fileTypes": ["xls", "xlsx", "csv"], "keyButtons": ["Ctrl+S", "Ctrl+Z", "Ctrl+C", "Ctrl+V"] } },
+    { "id": "libreoffice-portable", "title": "LibreOffice Portable", "match": { "files": ["libreofficeportable.exe", "soffice.exe"] },
+      "settings": { "graphicsMode": "LITE", "fileTypes": ["odt", "ods", "odp", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "rtf"] } },
+    { "id": "audacity", "title": "Audacity", "match": { "files": ["audacity.exe"] }, "settings": { "fileTypes": ["wav", "mp3", "ogg", "flac", "aup3"] } },
+    { "id": "vlc", "title": "VLC", "match": { "files": ["vlc.exe"] }, "settings": { "fileTypes": ["mp3", "mp4", "mkv", "avi", "wav", "ogg"] } },
+    { "id": "torah-library", "title": "Torah library", "match": { "words": ["אוצר", "otzar", "bar-ilan", "responsa", "תורת אמת", "toratemet", "dbs"] },
+      "settings": { "hebrewLocale": true, "keyButtons": ["Ctrl+F", "Ctrl+C", "Esc"] } }
+  ]
+}

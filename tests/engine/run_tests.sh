@@ -54,7 +54,7 @@ timeout 600 bash -c "source '$HERE/env.sh'; wine reg add 'HKCU\\Control Panel\\D
 echo "== GUI + input test (x64), Wine desktop 'windroid' as the app runs it"
 rm -f "$C/wdgui.log"
 # Same command line XServerDisplayActivity builds for a program: desktop + winhandler + full DOS path.
-( WDGUI_NOTIMEOUT=1 timeout 900 bash -c "source '$HERE/env.sh'; wine explorer /desktop=windroid,1280x720 'C:\\windows\\winhandler.exe' 'C:\\wdtests\\x64\\wdgui.exe'" ) > "$OUT/wdgui.out" 2>&1 &
+( WDGUI_NOTIMEOUT=1 timeout 900 bash -c "source '$HERE/env.sh'; wine explorer /desktop=windroid,1280x720 'C:\\windows\\winhandler.exe' 'C:\wdtests\x64\wdgui.exe'" ) > "$OUT/wdgui.out" 2>&1 &
 for i in $(seq 1 600); do grep -q WM_PAINT "$C/wdgui.log" 2>/dev/null && break; sleep 1; done
 sleep 3
 export DISPLAY=:0
@@ -69,6 +69,9 @@ send() { # <expected log text> <xdotool args...>
 send LBUTTONDOWN mousemove 60 80 click 1
 send "KEYDOWN vk=65" key a
 send "KEYDOWN vk=116" key F5
+# Hebrew typed as text (Unicode keysyms): a letter and a niqqud mark (qamats).
+send "WM_CHAR ch=1488" key U05D0
+send "WM_CHAR ch=1464" key U05B8
 send BUTTON_CLICKED mousemove 100 160 click 1
 send RBUTTONDOWN mousemove 200 80 click 3
 send MOUSEWHEEL click 4
@@ -80,12 +83,66 @@ want=$(avg "$WINEPREFIX/../.cache/wallpaper.bmp"); got=$(avg "$OUT/wdgui-x64.png
 python3 -c "import sys; a=[int(v) for v in '$want'.split(',')]; b=[int(v) for v in '$got'.split(',')]; sys.exit(0 if a and b and max(abs(x-y) for x,y in zip(a,b)) <= 24 else 1)" \
   && echo "PASS desktop.wallpaper" || { echo "FAIL desktop.wallpaper (expected ~$want, screen $got)"; FAIL=1; }
 cp "$C/wdgui.log" "$OUT/wdgui.log" 2>/dev/null || true
-for ev in WINDOW_CREATED WM_PAINT LBUTTONDOWN "KEYDOWN vk=65" "KEYDOWN vk=116" BUTTON_CLICKED RBUTTONDOWN MOUSEWHEEL; do
+for ev in WINDOW_CREATED WM_PAINT LBUTTONDOWN "KEYDOWN vk=65" "KEYDOWN vk=116" "WM_CHAR ch=1488" "WM_CHAR ch=1464" BUTTON_CLICKED RBUTTONDOWN MOUSEWHEEL; do
   grep -q "$ev" "$OUT/wdgui.log" 2>/dev/null && echo "PASS gui.$ev" || { echo "FAIL gui.$ev"; FAIL=1; GUIFAIL=1; }
 done
 [ -n "${GUIFAIL:-}" ] && { echo "-- wdgui.log:"; tr -d '\r' < "$OUT/wdgui.log"; echo "-- keymap:"; cat "$OUT/keymap.txt"; } | sed 's/^/   /'
 
 xdotool key alt+F4 2>/dev/null; sleep 2
-pkill -f "wine" 2>/dev/null; pkill Xvfb 2>/dev/null; pkill -f shmserver.py 2>/dev/null
+pkill -f "wine" 2>/dev/null; sleep 3
+
+# wdhelper.exe, as the app ships it, started the way XServerDisplayActivity starts a program.
+cp "$REPO/app/src/main/assets/windroid/wdhelper.exe" "$C/windows/wdhelper.exe"
+helper() { # <log> <helper options...> -- <program>
+  local log=$1; shift
+  timeout 900 bash -c 'source "$0"; wine "$@"' "$HERE/env.sh" explorer /desktop=windroid,1280x720 'C:\windows\winhandler.exe' /dir 'C:\wdtests\x64' 'C:\windows\wdhelper.exe' "$@" > "$OUT/$log" 2>&1
+}
+echo "== wdhelper: windows larger than the screen / off-screen are fitted"
+rm -f "$C/wdbig.log" "$C/wdhelper.status"
+helper wdbig.out -fit -status 'C:\wdhelper.status' -- 'C:\wdtests\x64\wdbig.exe'
+tr -d '\r' < "$C/wdbig.log" 2>/dev/null | tee "$OUT/wdbig.log" | sed 's/^/   /'
+python3 - "$C/wdbig.log" <<'PYX' && echo "PASS helper.fit" || { echo "FAIL helper.fit"; FAIL=1; }
+import sys
+v = {l.split()[0]: list(map(int, l.split()[1:])) for l in open(sys.argv[1]) if l.strip()}
+wl, wt, wr, wb = v["work"]
+ok = all(r[0] >= wl and r[1] >= wt and r[2] <= wr and r[3] <= wb for r in (v["big"], v["fixed"]))
+ok = ok and v["fixed"][2] - v["fixed"][0] == 600   # fixed-size window moved, not resized
+sys.exit(0 if ok else 1)
+PYX
+grep -q "^exit=0x00000000" "$C/wdhelper.status" 2>/dev/null && echo "PASS helper.status" || { echo "FAIL helper.status"; FAIL=1; }
+
+echo "== wdhelper: a sub-installer that never ends (Edge WebView2) is skipped"
+rm -f "$C/wdwait.log" "$C/wdhelper.status"
+helper wdwait.out -status 'C:\wdhelper.status' -- 'C:\wdtests\x64\wdwait.exe'
+grep -q "continued" "$C/wdwait.log" 2>/dev/null && grep -q "^skipped=MicrosoftEdgeWebView2" "$C/wdhelper.status" \
+  && echo "PASS helper.skip_webview2" || { echo "FAIL helper.skip_webview2"; FAIL=1; }
+pkill -f "wine" 2>/dev/null; sleep 3
+
+if [ -f "$C/wdtests/x64/wddotnet.exe" ]; then
+  echo "== .NET program (WinForms, Hebrew) on Wine Mono, unpacked as DotNetSupport does"
+  M="$R/opt/wine/share/wine/mono"; mkdir -p "$M"
+  [ -d "$M/wine-mono-10.1.0" ] || tar -xJf "$REPO/app/src/main/assets/windroid/wine-mono.tar.xz" -C "$M"
+  # DotNetSupport.linkIntoEnvironment: Z: is isolated, so Wine finds Mono through C:\windows\mono.
+  mkdir -p "$C/windows/mono"; ln -sfn "$M/wine-mono-10.1.0" "$C/windows/mono/mono-2.0"
+  rm -f "$C/wddotnet.log"
+  # Mono's first start under emulation is slow; wait for the program's own log, then end it.
+  helper wddotnet.out -fit -max -status 'C:\wdhelper.status' -- 'C:\wdtests\x64\wddotnet.exe' &
+  for i in $(seq 1 180); do [ -s "$C/wddotnet.log" ] && break; sleep 5; done
+  sleep 3; "$R/usr/local/bin/box64" "$R/opt/wine/bin/wineserver" -k 2>/dev/null; wait
+  tr -d '\r' < "$C/wddotnet.log" 2>/dev/null | grep -q "^PASS dotnet.winforms" && echo "PASS dotnet.winforms" \
+    || { echo "FAIL dotnet.winforms"; FAIL=1; tail -n 15 "$OUT/wddotnet.out" | sed 's/^/   /'; }
+  pkill -f "wine" 2>/dev/null; sleep 3
+fi
+if [ -f "$C/wdtests/x64/WDDOS.COM" ]; then
+  echo "== DOS program in DOSBox (ARM64, unpacked and configured as DosSupport does)"
+  [ -x "$R/opt/dosbox/bin/dosbox" ] || tar -xJf "$REPO/app/src/main/assets/windroid/dosbox.tar.xz" -C "$R"
+  D="$C/wddos"; rm -rf "$D"; mkdir -p "$D"; cp "$C/wdtests/x64/WDDOS.COM" "$D/"
+  printf '[sdl]\nfullscreen=false\noutput=surface\nautolock=false\n[render]\nscaler=normal2x\n[autoexec]\n@echo off\nmount c "%s"\nc:\nWDDOS.COM\nexit\n' "$D" > "$OUT/dosbox.conf"
+  ( source "$HERE/env.sh"; LD_LIBRARY_PATH="$R/usr/lib:$R/opt/dosbox/lib" SDL_VIDEO_CENTERED=1 SDL_AUDIODRIVER=dummy \
+    timeout 300 "$R/lib/ld-linux-aarch64.so.1" --library-path "$R/usr/lib:$R/opt/dosbox/lib" "$R/opt/dosbox/bin/dosbox" -noconsole -conf "$OUT/dosbox.conf" > "$OUT/dosbox.out" 2>&1 )
+  tr -d '\r' < "$D/WDDOS.LOG" 2>/dev/null | grep -q "^PASS dos.program" && echo "PASS dos.program" \
+    || { echo "FAIL dos.program"; FAIL=1; tail -n 15 "$OUT/dosbox.out" | sed 's/^/   /'; }
+fi
+pkill Xvfb 2>/dev/null; pkill -f shmserver.py 2>/dev/null
 echo "== result: $([ $FAIL -eq 0 ] && echo ALL PASSED || echo FAILURES)"
 exit $FAIL

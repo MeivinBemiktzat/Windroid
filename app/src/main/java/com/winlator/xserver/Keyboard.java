@@ -108,7 +108,14 @@ public class Keyboard {
             if (action == KeyEvent.ACTION_DOWN) {
                 boolean shiftPressed = event.isShiftPressed() || keyCode == KeyEvent.KEYCODE_AT || keyCode == KeyEvent.KEYCODE_STAR || keyCode == KeyEvent.KEYCODE_POUND || keyCode == KeyEvent.KEYCODE_PLUS;
                 if (shiftPressed) xServer.injectKeyPress(XKeycode.KEY_SHIFT_L);
-                xServer.injectKeyPress(xKeycode, xKeycode != XKeycode.KEY_ENTER ? event.getUnicodeChar() : 0);
+                int unicodeChar = event.getUnicodeChar();
+                if (unicodeChar > 0xFF && xKeycode != XKeycode.KEY_ENTER) {
+                    // Windroid: a non-Latin character (e.g. Hebrew from a physical keyboard): typed through its Unicode keysym.
+                    if (shiftPressed) xServer.injectKeyRelease(XKeycode.KEY_SHIFT_L);
+                    typeText(new String(Character.toChars(unicodeChar)));
+                    return true;
+                }
+                xServer.injectKeyPress(xKeycode, xKeycode != XKeycode.KEY_ENTER ? unicodeChar : 0);
             }
             else if (action == KeyEvent.ACTION_UP) {
                 xServer.injectKeyRelease(XKeycode.KEY_SHIFT_L);
@@ -117,14 +124,56 @@ public class Keyboard {
         }
         else if (action == KeyEvent.ACTION_MULTIPLE) {
             String chars = event.getCharacters();
-            if (chars != null && chars.length() == 1) {
-                int keysym = chars.charAt(0);
-                XKeycode xKeycode = getCustomXKeycodeForKeysym(keysym);
-                xServer.injectKeyPress(xKeycode, keysym);
-                AppUtils.runDelayed(() -> xServer.injectKeyRelease(xKeycode), 30);
-            }
+            if (chars != null && !chars.isEmpty()) typeText(chars);
         }
         return true;
+    }
+
+    private final java.util.concurrent.ExecutorService typingExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /**
+     * Windroid: types any Unicode text (Hebrew with niqqud, symbols) into the focused window. Each
+     * character goes through a spare key code mapped to its keysym (X's Unicode keysym range above
+     * Latin-1), one at a time so a key code is not remapped before the program read it.
+     */
+    public void typeText(final String text) {
+        typingExecutor.execute(() -> {
+            text.codePoints().forEach(cp -> {
+                if (cp == '\n') {
+                    xServer.injectKeyPress(XKeycode.KEY_ENTER);
+                    sleepQuietly(15);
+                    xServer.injectKeyRelease(XKeycode.KEY_ENTER);
+                }
+                else {
+                    int keysym = com.windroid.engine.input.Keysyms.forCodePoint(cp);
+                    XKeycode xKeycode;
+                    synchronized (this) { xKeycode = getCustomXKeycodeForKeysym(keysym); }
+                    xServer.injectKeyPress(xKeycode, keysym);
+                    sleepQuietly(15);
+                    xServer.injectKeyRelease(xKeycode);
+                }
+                sleepQuietly(15);
+            });
+        });
+    }
+
+    /** Presses and releases one key after any text still being typed. */
+    public void tapKey(final XKeycode xKeycode) {
+        typingExecutor.execute(() -> {
+            xServer.injectKeyPress(xKeycode);
+            sleepQuietly(15);
+            xServer.injectKeyRelease(xKeycode);
+            sleepQuietly(15);
+        });
+    }
+
+    /** Runs [task] after any text still being typed (keeps keys and text in order). */
+    public void runInOrder(Runnable task) {
+        typingExecutor.execute(task);
+    }
+
+    private static void sleepQuietly(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException e) {}
     }
 
     private XKeycode getCustomXKeycodeForKeysym(int keysym) {

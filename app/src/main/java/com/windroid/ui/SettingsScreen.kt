@@ -12,6 +12,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import com.windroid.engine.WindowStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -106,6 +111,7 @@ fun SettingsScreen(
                 }
                 SectionTitle(stringResource(R.string.wd_desktop))
                 WallpaperPicker()
+                WindowStylePicker()
                 SectionTitle(stringResource(R.string.wd_controls))
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.wd_touch_moves_cursor)) },
@@ -167,7 +173,39 @@ private fun WallpaperPicker() {
     var selected by remember { mutableStateOf(DesktopWallpaper.selected(context)) }
     Text(stringResource(R.string.wd_desktop_desc), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+    var userPicture by remember { mutableStateOf(DesktopWallpaper.userFile(context).takeIf { it.isFile }?.lastModified() ?: 0L) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val pickPicture = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) { DesktopWallpaper.setUserPicture(context, uri) }
+            if (ok) { selected = DesktopWallpaper.USER; userPicture = DesktopWallpaper.userFile(context).lastModified() }
+            else android.widget.Toast.makeText(context, R.string.wd_operation_failed, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            val isSelected = selected == DesktopWallpaper.USER
+            val label = stringResource(R.string.wd_wallpaper_own)
+            val thumb = remember(userPicture) {
+                if (userPicture == 0L) null else runCatching {
+                    android.graphics.BitmapFactory.decodeFile(DesktopWallpaper.userFile(context).path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 })?.asImageBitmap()
+                }.getOrNull()
+            }
+            val shape = RoundedCornerShape(12.dp)
+            Box(
+                Modifier.width(132.dp).aspectRatio(16f / 9f).clip(shape)
+                    .border(if (isSelected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shape)
+                    .clickable { pickPicture.launch("image/*") }
+                    .semantics { contentDescription = label; this.selected = isSelected },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (thumb != null) Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Outlined.AddPhotoAlternate, null, tint = if (thumb != null) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.primary)
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = if (thumb != null) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
         items(DesktopWallpaper.ALL + DesktopWallpaper.NONE) { id ->
             val isSelected = id == selected
             val label = if (id == DesktopWallpaper.NONE) stringResource(R.string.wd_wallpaper_none)
@@ -197,4 +235,30 @@ private fun WallpaperPicker() {
             }
         }
     }
+}
+
+/** Colours of the windows inside programs (light / dark / like the phone) and the frame style. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WindowStylePicker() {
+    val context = LocalContext.current
+    var colors by remember { mutableStateOf(WindowStyle.colors(context)) }
+    var frames by remember { mutableStateOf(WindowStyle.frames(context)) }
+    Text(stringResource(R.string.wd_window_colors), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        WindowStyle.Colors.entries.forEach { c ->
+            FilterChip(selected = colors == c, onClick = { colors = c; WindowStyle.setColors(context, c) }, label = {
+                Text(stringResource(when (c) { WindowStyle.Colors.LIGHT -> R.string.wd_theme_light; WindowStyle.Colors.DARK -> R.string.wd_theme_dark; WindowStyle.Colors.SYSTEM -> R.string.wd_window_colors_phone }))
+            })
+        }
+    }
+    Text(stringResource(R.string.wd_window_frames), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        WindowStyle.Frames.entries.forEach { f ->
+            FilterChip(selected = frames == f, onClick = { frames = f; WindowStyle.setFrames(context, f) }, label = {
+                Text(stringResource(if (f == WindowStyle.Frames.MODERN) R.string.wd_window_frames_modern else R.string.wd_window_frames_classic))
+            })
+        }
+    }
+    Text(stringResource(R.string.wd_window_style_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

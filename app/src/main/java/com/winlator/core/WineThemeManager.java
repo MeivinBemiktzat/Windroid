@@ -129,6 +129,8 @@ public abstract class WineThemeManager {
     }
 
     private static void createWallpaperBMPFile(Context context, String wallpaperId, ScreenInfo screenInfo) {
+        // A new environment has no .cache folder yet: without it the picture was never written.
+        new File(RootFS.find(context).getRootDir(), RootFS.USER_CACHE_PATH).mkdirs();
         final int outputHeight = 720;
         int outputWidth = (int)Math.ceil(((float)outputHeight / screenInfo.height) * screenInfo.width);
 
@@ -138,10 +140,15 @@ public abstract class WineThemeManager {
 
         File userWallpaperFile = getUserWallpaperFile(context);
         if (wallpaperId.equals("user-wallpaper") && userWallpaperFile.isFile()) {
+            // The user's own picture: scaled to cover the screen, cropped centrally.
             Bitmap image = BitmapFactory.decodeFile(userWallpaperFile.getPath());
-            Rect srcRect = new Rect(0, 0, image.getWidth(), image.getHeight());
-            Rect dstRect = new Rect(0, 0, outputWidth, outputHeight);
-            canvas.drawBitmap(image, srcRect, dstRect, paint);
+            if (image != null) {
+                float s = Math.max((float)outputWidth / image.getWidth(), (float)outputHeight / image.getHeight());
+                float w = image.getWidth() * s, h = image.getHeight() * s;
+                paint.setFilterBitmap(true);
+                canvas.drawBitmap(image, new Rect(0, 0, image.getWidth(), image.getHeight()),
+                                  new RectF((outputWidth - w) * 0.5f, (outputHeight - h) * 0.5f, (outputWidth + w) * 0.5f, (outputHeight + h) * 0.5f), paint);
+            }
         }
         else if (wallpaperId.startsWith("wallpaper-")) {
             String wallpaperDir = "wallpapers/"+wallpaperId;
@@ -211,6 +218,7 @@ public abstract class WineThemeManager {
     }
 
     public static File getUserWallpaperFile(Context context) {
-        return new File(RootFS.find(context).getRootDir(), RootFS.USER_CONFIG_PATH +"/user-wallpaper.png");
+        // Windroid: one picture for all programs (not inside the active environment).
+        return new File(context.getFilesDir(), "windroid-user-wallpaper.png");
     }
 }

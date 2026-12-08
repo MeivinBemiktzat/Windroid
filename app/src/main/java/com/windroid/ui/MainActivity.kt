@@ -58,6 +58,8 @@ class MainActivity : ComponentActivity() {
     private val state: AppState by viewModels()
     /** A file opened from another app ("Open with Windroid" / share). */
     private val incoming = MutableStateFlow<Uri?>(null)
+    /** A program whose last run had problems: its details page (with the problems) is opened. */
+    private val showProblems = MutableStateFlow<String?>(null)
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.setSystemLocale(Languages.ensureDefault(newBase)))
@@ -70,7 +72,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val theme by state.theme.collectAsState()
             WindroidTheme(theme) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { WindroidApp(state, incoming) }
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { WindroidApp(state, incoming, showProblems) }
             }
         }
     }
@@ -87,6 +89,7 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
         if (uri != null) incoming.value = uri
+        intent?.getStringExtra(com.windroid.engine.RunReport.EXTRA_SHOW_PROBLEMS)?.let { showProblems.value = it }
     }
 }
 
@@ -101,7 +104,7 @@ private object Routes {
 }
 
 @Composable
-private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>) {
+private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>, showProblems: MutableStateFlow<String?>) {
     val context = LocalContext.current
     val activity = context as ComponentActivity
     val nav = rememberNavController()
@@ -133,6 +136,14 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>) {
     }
 
     val incomingUri by incoming.collectAsState()
+    val problemsFor by showProblems.collectAsState()
+    LaunchedEffect(problemsFor, programs) {
+        val id = problemsFor ?: return@LaunchedEffect
+        if (programs.any { it.id == id }) {
+            showProblems.value = null
+            nav.navigate(Routes.details(id)) { launchSingleTop = true }
+        }
+    }
     LaunchedEffect(incomingUri, runtime) {
         val uri = incomingUri ?: return@LaunchedEffect
         if (runtime != RuntimeInstaller.State.READY) return@LaunchedEffect
@@ -156,9 +167,9 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>) {
         }
     }
 
-    fun run(p: Program) {
+    fun run(p: Program, presetId: String? = null) {
         scope.launch {
-            val (result, intent) = withContext(Dispatchers.IO) { ProgramLauncher.prepare(context, state.programs, state.programs.repository.get(p.id)) }
+            val (result, intent) = withContext(Dispatchers.IO) { ProgramLauncher.prepare(context, state.programs, state.programs.repository.get(p.id), presetId) }
             when (result) {
                 ProgramLauncher.Result.Started -> intent?.let { context.startActivity(it) }
                 is ProgramLauncher.Result.OtherRunning -> message = context.getString(R.string.wd_another_running_body, result.name)
@@ -227,6 +238,7 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>) {
                 program = program, manager = state.programs, inAppList = id in appEntries,
                 onBack = { nav.popBackStack() },
                 onRun = { run(program) },
+                onRunPreset = { presetId -> run(program, presetId) },
                 onSave = { updated -> scope.launch { withContext(Dispatchers.IO) { state.programs.repository.put(updated) }; state.refresh() } },
                 onAddToAppList = { addToAppList(program) },
                 onRemoveFromAppList = { AppShortcutInstaller.uninstall(context, program.id) },

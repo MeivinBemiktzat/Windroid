@@ -29,6 +29,9 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
     private EnvVars envVars;
     private String box64Preset = Box64Preset.CONSERVATIVE;
     private Callback<Integer> terminationCallback;
+    // Windroid: a native ARM64 program (DOSBox) instead of an x86 one under Box64.
+    private String nativeCommand;
+    private String nativeLibraryPath;
     private static final Object lock = new Object();
 
     @Override
@@ -65,6 +68,11 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
 
     public void setGuestExecutable(String guestExecutable) {
         this.guestExecutable = guestExecutable;
+    }
+
+    public void setNativeCommand(String command, String libraryPath) {
+        this.nativeCommand = command;
+        this.nativeLibraryPath = libraryPath;
     }
 
     public EnvVars getEnvVars() {
@@ -106,6 +114,10 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         if (!shmDir.isDirectory()) shmDir.mkdirs();
 
         String command = rootDir+"/usr/local/bin/box64 "+guestExecutable;
+        if (nativeCommand != null) {
+            command = nativeCommand;
+            if (nativeLibraryPath != null) envVars.put("LD_LIBRARY_PATH", nativeLibraryPath);
+        }
 
         return ProcessHelper.exec(command, envVars, rootDir, (status) -> {
             synchronized (lock) {
