@@ -3,9 +3,9 @@ package com.windroid.ui
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import com.windroid.programs.ArchiveImport
 import com.windroid.programs.ProgramManager
 import java.io.File
-import java.util.zip.ZipInputStream
 
 /**
  * What the user picked for "add program": either a ready [source], or a folder/ZIP whose
@@ -19,7 +19,7 @@ class PendingAdd(
     fun choose(path: String) = PendingAdd(candidates, makeSource, makeSource(path))
 
     companion object {
-        private val RUNNABLE = Regex(".*\\.(exe|msi)$", RegexOption.IGNORE_CASE)
+        private val RUNNABLE = Regex(".*\\.(exe|msi|com)$", RegexOption.IGNORE_CASE)
         private const val MAX_DEPTH = 4
         private const val MAX_CANDIDATES = 200
 
@@ -48,25 +48,39 @@ class PendingAdd(
         }
 
         /** Blocking: extracts a ZIP (from any URI) into app cache and lists its executables. */
-        fun zip(context: Context, uri: Uri): PendingAdd {
+        fun zip(context: Context, uri: Uri): PendingAdd = archive(context, uri)
+
+        /**
+         * Blocking: extracts an archive (ZIP, 7z, TAR, TAR.GZ, TAR.XZ, TAR.BZ2) from any URI into
+         * app cache and lists its executables. Throws [ArchiveImport.ArchiveException].
+         */
+        fun archive(context: Context, uri: Uri, onProgress: (Int) -> Unit = {}): PendingAdd {
             val dir = File(context.cacheDir, "zip-import/" + System.currentTimeMillis())
-            dir.mkdirs()
-            val root = dir.canonicalPath + File.separator
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                ZipInputStream(input.buffered()).use { zip ->
-                    while (true) {
-                        val entry = zip.nextEntry ?: break
-                        val out = File(dir, entry.name)
-                        // Reject "zip slip" entries that would escape the target directory.
-                        if (!out.canonicalPath.startsWith(root)) continue
-                        if (entry.isDirectory) out.mkdirs() else {
-                            out.parentFile?.mkdirs()
-                            out.outputStream().use { zip.copyTo(it) }
-                        }
-                    }
-                }
+            val manager = ProgramManager(context)
+            try {
+                ArchiveImport.extract(
+                    open = { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("cannot open $uri") },
+                    name = manager.documentName(uri) ?: uri.lastPathSegment,
+                    totalBytes = manager.querySize(uri),
+                    dest = dir,
+                    scratchDir = File(context.cacheDir, "archive-scratch"),
+                    onProgress = onProgress,
+                )
+            } catch (e: Exception) {
+                dir.deleteRecursively()
+                throw e
             }
-            return localFolder(dir)
+            return localFolder(unwrap(dir))
+        }
+
+        /** An archive that holds just one folder (common): that folder is the program's folder. */
+        internal fun unwrap(dir: File): File {
+            var d = dir
+            repeat(3) {
+                val children = d.listFiles()?.filter { !it.name.startsWith("__MACOSX") && it.name != ".DS_Store" } ?: return d
+                if (children.size == 1 && children[0].isDirectory) d = children[0] else return d
+            }
+            return d
         }
 
         /** Shallow paths first, then "setup"/"uninstall" helpers last, then by name. */
