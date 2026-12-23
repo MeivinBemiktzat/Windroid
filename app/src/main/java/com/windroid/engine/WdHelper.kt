@@ -19,11 +19,22 @@ object WdHelper {
     fun install(context: Context, containerRootDir: File) {
         statusFile(containerRootDir).delete()
         val target = File(containerRootDir, ".wine/drive_c/windows/wdhelper.exe")
-        val bytes = runCatching { context.assets.open(ASSET).use { it.readBytes() } }.getOrNull() ?: return
+        File(containerRootDir, ".wine/drive_c/windows/temp").mkdirs()
+        copyAsset(context, ASSET, target)
+        // Wine's powershell.exe stub answers "yes" to every check; installers of Electron apps then
+        // believe the app is running and never finish. Windroid's stand-in answers truthfully.
+        for ((asset, dir) in POWERSHELL) {
+            copyAsset(context, asset, File(containerRootDir, ".wine/drive_c/windows/$dir/WindowsPowerShell/v1.0/powershell.exe"))
+        }
+    }
+
+    private val POWERSHELL = listOf("windroid/wdpowershell-x64.exe" to "system32", "windroid/wdpowershell-x86.exe" to "syswow64")
+
+    private fun copyAsset(context: Context, asset: String, target: File) {
+        val bytes = runCatching { context.assets.open(asset).use { it.readBytes() } }.getOrNull() ?: return
         if (target.isFile && target.length() == bytes.size.toLong() && target.readBytes().contentEquals(bytes)) return
         target.parentFile?.mkdirs()
-        target.writeBytes(bytes)
-        File(containerRootDir, ".wine/drive_c/windows/temp").mkdirs()
+        runCatching { target.writeBytes(bytes) }
     }
 
     fun statusFile(containerRootDir: File) = File(containerRootDir, ".wine/drive_c/windows/temp/wdhelper.status")

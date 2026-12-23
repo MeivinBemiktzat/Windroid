@@ -10,7 +10,7 @@ app/build.gradle, add a section to RELEASE_NOTES.md and the history table in doc
 Release tags have no `v` prefix (the old `v0.3.0-alpha.1` tag is stale – never reuse it).
 
 ## Conventions
-- UI strings: edit tools/strings_windroid.py, then `python3 tools/gen_strings.py tools/strings_windroid.py`.
+- UI strings: edit tools/strings_windroid.py (or an area file tools/strings_<area>.py), then `python3 tools/gen_strings.py` (merges every tools/strings_*.py).
 - Icons / wallpapers are generated: tools/make_icon.py, tools/make_wallpapers.py.
 - Engine tests: tests/engine (ARM64 Wine+Box64 via qemu-user); they run in CI on every push.
 - Hebrew in programs: engine/HebrewFonts.kt (fonts without Hebrew are removed and replaced);

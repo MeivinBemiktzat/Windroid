@@ -1,8 +1,17 @@
 #!/usr/bin/env python3
-"""Writes res/values{,-iw}/strings_windroid.xml from a dict {key: (hebrew, english)} module path."""
-import sys, runpy, os
+"""Writes res/values{,-iw}/strings_windroid.xml from dicts {key: (hebrew, english)} named S.
+
+Usage: gen_strings.py [files...]; with no files, every tools/strings_*.py (one per area, merged).
+"""
+import sys, runpy, os, glob
 from xml.sax.saxutils import escape
-S = runpy.run_path(sys.argv[1])["S"]
+files = sys.argv[1:] or sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "strings_*.py")))
+S = {}
+for f in files:
+    for k, v in runpy.run_path(f)["S"].items():
+        if k in S and S[k] != v:
+            sys.exit(f"duplicate string key {k} in {f}")
+        S[k] = v
 root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app/src/main/res")
 def esc(v):
     v = escape(v).replace("'", "\\'").replace('"', '\\"').replace('\n', '\\n')
