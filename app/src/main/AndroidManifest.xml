@@ -66,6 +66,14 @@
                 <data android:mimeType="application/x-bat"/>
                 <data android:mimeType="application/x-msdos-program"/>
                 <data android:mimeType="application/zip"/>
+                <data android:mimeType="application/x-zip-compressed"/>
+                <data android:mimeType="application/x-7z-compressed"/>
+                <data android:mimeType="application/x-tar"/>
+                <data android:mimeType="application/gzip"/>
+                <data android:mimeType="application/x-gzip"/>
+                <data android:mimeType="application/x-compressed-tar"/>
+                <data android:mimeType="application/x-xz"/>
+                <data android:mimeType="application/x-bzip2"/>
                 <data android:mimeType="application/octet-stream"/>
             </intent-filter>
             <!-- File managers that send file:// or content:// URIs without a MIME type. -->
@@ -81,6 +89,10 @@
                 <data android:pathPattern=".*\\.MSI"/>
                 <data android:pathPattern=".*\\..*\\.exe"/>
                 <data android:pathPattern=".*\\..*\\.msi"/>
+                <data android:pathPattern=".*\\.7z"/>
+                <data android:pathPattern=".*\\.windroid"/>
+                <data android:pathPattern=".*\\..*\\.7z"/>
+                <data android:pathPattern=".*\\..*\\.windroid"/>
             </intent-filter>
         </activity>
 
@@ -171,6 +183,19 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"/>
         </provider>
+
+        <!-- Windroid: home-screen widget with the most recently used programs. -->
+        <receiver
+            android:name="com.windroid.launcher.RecentProgramsWidget"
+            android:label="@string/wd_lib_widget_title"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wd_widget_recent_info"/>
+        </receiver>
 
         <!-- Windroid: program launcher APKs -->
         <receiver

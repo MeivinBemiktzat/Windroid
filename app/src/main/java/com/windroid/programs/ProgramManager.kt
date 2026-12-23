@@ -86,16 +86,7 @@ class ProgramManager(private val context: Context) {
         val safeName = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "Program" }.take(60)
         onProgress(2)
 
-        val manager = ContainerManager(context)
-        val data = JSONObject().apply {
-            put("name", "Windroid: $name")
-            put("drives", "")
-            put("screenSize", "native")
-            put("desktopTheme", com.windroid.engine.DesktopWallpaper.desktopTheme(context))
-        }
-        val container = manager.createContainer(data) ?: throw AddException(AddException.Reason.ENVIRONMENT_FAILED)
-        container.putExtra("windroidProgramId", id)
-        container.saveData()
+        val (manager, container) = createEnvironment(name, id)
         onProgress(40)
 
         try {
@@ -147,6 +138,7 @@ class ProgramManager(private val context: Context) {
             repository.programDir(id).mkdirs()
             icon?.let { bmp -> repository.iconFile(id).outputStream().use { Bitmap.createScaledBitmap(bmp, 192, 192, true).compress(Bitmap.CompressFormat.PNG, 100, it) } }
             repository.put(program)
+            runCatching { library.updateEntry(id) { it.copy(detected = Library.detect(program, info.imports)) } }
             onProgress(100)
             return program
         } catch (e: Exception) {
@@ -155,6 +147,21 @@ class ProgramManager(private val context: Context) {
             val reason = if (e is IOException && e.message?.contains("ENOSPC") == true) AddException.Reason.NO_SPACE else AddException.Reason.COPY_FAILED
             throw AddException(reason, e)
         }
+    }
+
+    /** Creates a new, empty Wine environment for program [id]. */
+    internal fun createEnvironment(name: String, id: String): Pair<ContainerManager, Container> {
+        val manager = ContainerManager(context)
+        val data = JSONObject().apply {
+            put("name", "Windroid: $name")
+            put("drives", "")
+            put("screenSize", "native")
+            put("desktopTheme", com.windroid.engine.DesktopWallpaper.desktopTheme(context))
+        }
+        val container = manager.createContainer(data) ?: throw AddException(AddException.Reason.ENVIRONMENT_FAILED)
+        container.putExtra("windroidProgramId", id)
+        container.saveData()
+        return manager to container
     }
 
     /** Applies the matching ready-made compatibility profiles (CompatProfiles). */
@@ -237,6 +244,7 @@ class ProgramManager(private val context: Context) {
         decodeIcon(info)?.let { bmp ->
             repository.iconFile(program.id).outputStream().use { Bitmap.createScaledBitmap(bmp, 192, 192, true).compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
+        runCatching { library.updateEntry(program.id) { it.copy(detected = Library.detect(program.copy(setupPending = false, name = name, isDotNet = info.isDotNet), info.imports)) } }
         return repository.update(program.id) {
             withProfiles(it.copy(
                 name = name, windowsPath = choice.windowsPath, unixPath = choice.file.absolutePath,
@@ -365,10 +373,119 @@ class ProgramManager(private val context: Context) {
         return "${width}x$height"
     }
 
+    /**
+     * Removes the program. Its environment is deleted too, unless another library entry (a copy
+     * made with [duplicate]) still runs in it.
+     */
     fun remove(program: Program) {
-        ContainerManager(context).let { m -> m.getContainerById(program.containerId)?.let { m.removeContainer(it) } }
+        val shared = repository.all().any { it.id != program.id && it.containerId == program.containerId }
+        if (!shared) ContainerManager(context).let { m -> m.getContainerById(program.containerId)?.let { m.removeContainer(it) } }
         repository.remove(program.id)
+        library.remove(program.id)
     }
+
+    /** Other library entries that run in the same environment as [program]. */
+    fun sharingEnvironment(program: Program): List<Program> =
+        repository.all().filter { it.id != program.id && it.containerId == program.containerId }
+
+    /** The environment's drive C (null if the environment is gone). */
+    fun driveC(program: Program): File? = container(program)?.rootDir?.let { File(it, ".wine/drive_c") }
+
+    /** Renames a program (the name shown in Windroid; files are not renamed). */
+    fun rename(program: Program, name: String): Program? =
+        repository.update(program.id) { it.copy(name = name.trim().take(Library.MAX_NAME)) }
+
+    /**
+     * A second library entry for the same program, in the same environment, with its own name,
+     * arguments and settings (for example, to open it with different options). Copying the whole
+     * environment would take a lot of space, so files and saved data stay shared.
+     */
+    fun duplicate(program: Program): Program {
+        val all = repository.all()
+        val copy = program.copy(
+            id = Program.newId(),
+            name = Library.copyName(program.name, all.map { it.name }),
+            addedAt = System.currentTimeMillis(),
+            lastLaunchedAt = 0,
+            launchCount = 0,
+        )
+        repository.programDir(copy.id).mkdirs()
+        repository.iconFile(program.id).takeIf { it.isFile }?.copyTo(repository.iconFile(copy.id), overwrite = true)
+        repository.put(copy)
+        val entry = library.load().entry(program.id)
+        library.updateEntry(copy.id) { entry.copy(favorite = false) }
+        return copy
+    }
+
+    /** Writes [program] as a .windroid package (settings, icon and its own folder) to [uri]. */
+    fun exportPackage(program: Program, uri: Uri, onProgress: (Int) -> Unit): Int {
+        val driveC = driveC(program) ?: throw ProgramPackage.PackageException(ProgramPackage.PackageException.Reason.NO_FOLDER)
+        val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("cannot open $uri")
+        return out.use { ProgramPackage.export(program, library.load().entry(program.id), driveC, repository.iconFile(program.id), it, onProgress) }
+    }
+
+    /**
+     * Adds a program from a .windroid package: a new environment is created and the package's
+     * folder is placed where it was on the other device, so its paths stay the same.
+     */
+    fun importPackage(uri: Uri, onProgress: (Int) -> Unit): Program {
+        val total = querySize(uri)
+        var done = 0L
+        var created: Pair<ContainerManager, Container>? = null
+        val id = Program.newId()
+        try {
+            val input = context.contentResolver.openInputStream(uri) ?: throw IOException("cannot open $uri")
+            val (desc, icon) = input.use {
+                ProgramPackage.read(it, { d ->
+                    onProgress(5)
+                    val env = createEnvironment(d.program.name, id)
+                    created = env
+                    onProgress(35)
+                    File(env.second.rootDir, ".wine/drive_c")
+                }) { bytes ->
+                    done += bytes
+                    if (total > 0) onProgress(35 + (done * 60 / total).toInt().coerceIn(0, 60))
+                }
+            }
+            val container = created!!.second
+            val driveC = File(container.rootDir, ".wine/drive_c")
+            val windowsRel = desc.program.windowsPath.removePrefix("C:\\").removePrefix("c:\\").replace('\\', '/')
+            val exe = File(driveC, windowsRel)
+            if (!exe.isFile) throw ProgramPackage.PackageException(ProgramPackage.PackageException.Reason.NO_FOLDER)
+            val all = repository.all()
+            val name = desc.program.name.let { n -> if (Library.checkName(n, all) == Library.NameProblem.TAKEN) Library.copyName(n, all.map { it.name }) else n }
+            val program = desc.program.copy(
+                id = id, name = name, unixPath = exe.absolutePath, containerId = container.id,
+                addedAt = System.currentTimeMillis(), lastLaunchedAt = 0, launchCount = 0, trustConfirmed = false,
+                sizeBytes = desc.folder?.let { StorageCleaner.sizeOf(File(driveC, it)) } ?: exe.length(),
+            )
+            repository.programDir(id).mkdirs()
+            icon?.takeIf { ProgramPackage.isImage(it) }?.let { repository.iconFile(id).writeBytes(it) }
+            repository.put(program)
+            library.updateEntry(id) { desc.entry }
+            onProgress(100)
+            return program
+        } catch (e: Exception) {
+            created?.let { (m, c) -> runCatching { m.removeContainer(c) } }
+            runCatching { repository.programDir(id).deleteRecursively() }
+            if (e is ProgramPackage.PackageException) throw e
+            if (e is IOException && e.message?.contains("ENOSPC") == true) throw ProgramPackage.PackageException(ProgramPackage.PackageException.Reason.NO_SPACE, e)
+            throw ProgramPackage.PackageException(ProgramPackage.PackageException.Reason.FAILED, e)
+        }
+    }
+
+    /** Size in bytes of a document, or -1 if unknown. */
+    fun querySize(uri: Uri): Long = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L
+        } ?: -1L
+    }.getOrDefault(-1L)
+
+    /** Display name of a document (e.g. "game.7z"), if the provider tells it. */
+    fun documentName(uri: Uri): String? = queryName(uri)
+
+    /** Library extras: favorites, notes, categories, home screen view. */
+    val library = LibraryPrefs(File(context.filesDir, "programs"))
 
     /** Disk usage of the program's whole environment. */
     fun environmentSize(program: Program): Long =
