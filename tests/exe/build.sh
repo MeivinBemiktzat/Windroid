@@ -10,6 +10,8 @@ for a in x64:x86_64 x86:i686; do
   $t-gcc -O2 -s -static -o out/$d/wdfonts.exe wdfonts.c -lgdi32 -luser32
   $t-gcc -O2 -s -static -mwindows -o out/$d/wdbig.exe wdbig.c
   $t-gcc -O2 -s -static -o out/$d/wdwait.exe wdwait.c
+  $t-gcc -O2 -s -static -o out/$d/wdnet.exe wdnet.c -liphlpapi -lws2_32
+  $t-gcc -O2 -s -static -o out/$d/wdps.exe wdps.c
   $t-gcc -O2 -s -static -o out/$d/MicrosoftEdgeWebView2RuntimeInstaller.exe wdstuck.c
   ${t}-windres wdgui.rc -O coff -o out/$d/wdgui.res
   $t-gcc -O2 -s -static -mwindows -o out/$d/wdgui.exe wdgui.c out/$d/wdgui.res -lgdi32

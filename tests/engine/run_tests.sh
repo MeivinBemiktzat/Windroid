@@ -47,6 +47,19 @@ echo "== isolation: Z: must not expose the runtime root"
 ( timeout 600 bash -c "source '$HERE/env.sh'; wine cmd /c 'if exist Z:\\opt\\wine (echo VISIBLE) else (echo HIDDEN)'" ) > "$OUT/isolation.log" 2>&1
 grep -q HIDDEN "$OUT/isolation.log" && echo "PASS isolation.z_drive" || { echo "FAIL isolation.z_drive"; cat "$OUT/isolation.log"; FAIL=1; }
 
+echo "== network: GetAdaptersAddresses as Chromium/Electron call it (no crash, also with no interface)"
+( cd "$C/wdtests/x64" && timeout 600 bash -c "source '$HERE/env.sh'; wine wdnet.exe" ) > "$OUT/wdnet.log" 2>&1
+grep -q "^PASS net.adapters" "$OUT/wdnet.log" && echo "PASS net.adapters" || { echo "FAIL net.adapters"; tail -n 5 "$OUT/wdnet.log"; FAIL=1; }
+
+echo "== PowerShell checks of installers (stand-in for Wine's stub, as WdHelper installs it)"
+cp "$REPO/app/src/main/assets/windroid/wdpowershell-x64.exe" "$C/windows/system32/WindowsPowerShell/v1.0/powershell.exe"
+cp "$REPO/app/src/main/assets/windroid/wdpowershell-x86.exe" "$C/windows/syswow64/WindowsPowerShell/v1.0/powershell.exe"
+for ARCH in x64 x86; do
+  ( cd "$C/wdtests/$ARCH" && timeout 900 bash -c "source '$HERE/env.sh'; wine wdps.exe" ) > "$OUT/wdps-$ARCH.log" 2>&1
+  grep -q "^PASS powershell.installer_checks" "$OUT/wdps-$ARCH.log" && echo "PASS powershell.installer_checks-$ARCH" \
+    || { echo "FAIL powershell.installer_checks-$ARCH"; tail -n 6 "$OUT/wdps-$ARCH.log"; FAIL=1; }
+done
+
 echo "== desktop wallpaper (as WineThemeManager sets it: BMP in the environment's .cache, path via Z:)"
 convert "$REPO/app/src/main/assets/wallpapers/wallpaper-4/image.jpg" -resize 1280x720^ -gravity center -extent 1280x720 "BMP3:$WINEPREFIX/../.cache/wallpaper.bmp"
 timeout 600 bash -c "source '$HERE/env.sh'; wine reg add 'HKCU\\Control Panel\\Desktop' /v Wallpaper /d 'Z:\\home\\xuser\\.cache\\wallpaper.bmp' /f" > "$OUT/wallpaper-reg.log" 2>&1

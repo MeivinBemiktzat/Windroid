@@ -33,3 +33,8 @@ Added by Windroid:
   (`assets/windroid/dosbox.tar.xz`; copyright files in `opt/dosbox/licenses`). Source: https://www.dosbox.com and
   the Ubuntu source packages of the same versions.
 * `wdhelper.exe` (built from `runtime/helper/wdhelper.c`, part of Windroid).
+* `wdpowershell-x64.exe` / `wdpowershell-x86.exe` (built from `runtime/helper/wdpowershell.c`, part of Windroid): replaces
+  Wine's powershell.exe stub inside program environments.
+* A modified Wine 10.10 `iphlpapi.dll` (x86_64, LGPL-2.1+) in the overlay: a crash fix in GetAdaptersAddresses() for
+  systems that report no network interface, made by `tools/patch_wine_iphlpapi.py` from the shipped binary (the change
+  is described there; upstream source: https://gitlab.winehq.org/wine/wine, tag wine-10.10, dlls/iphlpapi).

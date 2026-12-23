@@ -14,7 +14,7 @@ import java.io.File
  */
 object RuntimeInstaller {
     /** Bump when assets/windroid/overlay.tzst changes. */
-    const val OVERLAY_VERSION = 1
+    const val OVERLAY_VERSION = 2
     private const val OVERLAY_ASSET = "windroid/overlay.tzst"
     private const val OVERLAY_MARKER = ".windroid-overlay"
 

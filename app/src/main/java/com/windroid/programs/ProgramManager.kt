@@ -283,8 +283,11 @@ class ProgramManager(private val context: Context) {
             data = Uri.parse("windroid://program/${program.id}")
             putExtra("container_id", container.id)
             putExtra("exec_path", program.unixPath)
+            val userArgs = preset?.arguments ?: program.arguments
             val args = listOfNotNull(
-                (preset?.arguments ?: program.arguments).takeIf { it.isNotBlank() },
+                // Electron/Chromium-based programs: sandbox and GPU process off under Wine.
+                if (program.setupPending) null else com.windroid.engine.AppFrameworks.extraArguments(File(program.unixPath), userArgs).takeIf { it.isNotBlank() },
+                userArgs.takeIf { it.isNotBlank() },
                 openFile?.let { "\"" + windowsPathOf(container, it) + "\"" },
             ).joinToString(" ")
             if (args.isNotBlank()) putExtra(EXTRA_EXEC_ARGS, args)
