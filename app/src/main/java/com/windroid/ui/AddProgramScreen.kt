@@ -128,7 +128,11 @@ private fun AnalyzeAndAdd(source: ProgramManager.Source, manager: ProgramManager
     LaunchedEffect(source) {
         val result = withContext(Dispatchers.IO) { runCatching { manager.analyze(source) } }
         result.onSuccess { (pe, file) ->
-            info = pe; fileName = file; name = pe.displayName(file)
+            info = pe; fileName = file
+            // A name no other program has, so the library never shows two identical entries.
+            val existing = withContext(Dispatchers.IO) { manager.repository.all().map { it.name } }
+            val suggested = pe.displayName(file).trim().take(com.windroid.programs.Library.MAX_NAME)
+            name = if (existing.any { it.trim().equals(suggested, ignoreCase = true) }) com.windroid.programs.Library.copyName(suggested, existing) else suggested
             icon = withContext(Dispatchers.IO) { manager.decodeIcon(pe) }
         }.onFailure { error = context.getString(R.string.wd_add_failed, context.getString(R.string.wd_reason_copy)) }
     }
