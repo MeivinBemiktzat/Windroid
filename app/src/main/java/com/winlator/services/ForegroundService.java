@@ -277,7 +277,9 @@ public class ForegroundService extends Service {
         // Determine target activity: Game screen if active, else Main menu
         Class<?> targetActivity = containerActive ? XServerDisplayActivity.class : MainActivity.class;
 
-        Notification n = notificationUtils.createForegroundNotification(
+        // Windroid: while a program runs, its own notification (name, timer, Return / Close program).
+        Notification n = containerActive ? com.windroid.engine.SessionNotification.build(this) : null;
+        if (n == null) n = notificationUtils.createForegroundNotification(
                 getNotificationContent(),
                 "Windroid",
                 XServerDisplayActivity.class, // Service class for the 'Exit' action

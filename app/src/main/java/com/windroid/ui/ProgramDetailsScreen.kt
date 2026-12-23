@@ -128,6 +128,7 @@ fun ProgramDetailsScreen(
                         InfoRow(stringResource(R.string.wd_app_list_entry), stringResource(if (inAppList) R.string.wd_yes else R.string.wd_no))
                     }
                 }
+                if (!program.setupPending) ProgramSessionCard(program.id)
                 Spacer(Modifier.height(8.dp))
                 SectionTitle(stringResource(R.string.wd_program_settings))
                 Text(stringResource(R.string.wd_resolution), style = MaterialTheme.typography.labelLarge)

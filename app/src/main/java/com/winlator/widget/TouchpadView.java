@@ -49,6 +49,13 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private float pinchBaseZoom = 1.0f;
     private Finger longPressFinger = null;
     private final Runnable longPressAction = this::onLongPress;
+    // Windroid: three-finger tap (keyboard / tools), double tap and drag (drag with the left button held).
+    private Runnable threeFingersTapCallback;
+    private boolean doubleTapDrag = false;
+    private long lastTapUpTime = 0;
+    private float lastTapRawX, lastTapRawY;
+    private Finger dragFinger = null;
+    private boolean dragHolding = false;
 
     public TouchpadView(Context context, XServer xServer, boolean capturePointerOnExternalMouse) {
         super(context);
@@ -107,6 +114,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         private float rawX, rawY;
         private final float rawStartX, rawStartY;
         private boolean longPressed = false;
+        private boolean secondTap = false;
         // The zoom in effect when the finger landed: the screen point under the finger is mapped
         // through it, so touching works the same when zoomed in.
         private final float zoom, offsetX, offsetY;
@@ -185,10 +193,17 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 numFingers++;
                 removeCallbacks(longPressAction);
                 longPressFinger = null;
-                if (numFingers == 1 && longPressRightClick) {
+                if (numFingers == 1 && doubleTapDrag && com.windroid.engine.input.GestureLogic.isSecondTap(lastTapUpTime, lastTapRawX, lastTapRawY,
+                        System.currentTimeMillis(), event.getX(actionIndex), event.getY(actionIndex), MAX_TAP_TRAVEL_DISTANCE * 3 * getResources().getDisplayMetrics().density)) {
+                    // A second touch right after a tap: lifting quickly is a double click, moving drags.
+                    fingers[pointerId].secondTap = true;
+                    dragFinger = fingers[pointerId];
+                }
+                else if (numFingers == 1 && longPressRightClick) {
                     longPressFinger = fingers[pointerId];
                     postDelayed(longPressAction, LONG_PRESS_MILLISECONDS);
                 }
+                if (numFingers > 1 && dragFinger != null) endDrag();
                 if (numFingers == 2) {
                     pinching = false;
                     GLRenderer renderer = xServer.getRenderer();
@@ -233,6 +248,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
             case MotionEvent.ACTION_CANCEL:
                 for (byte i = 0; i < MAX_FINGERS; i++) fingers[i] = null;
                 numFingers = 0;
+                endDrag();
                 removeCallbacks(longPressAction);
                 longPressFinger = null;
                 pinching = false;
@@ -242,7 +258,18 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         return true;
     }
 
+    private void endDrag() {
+        if (dragHolding && xServer.pointer.isButtonPressed(Pointer.Button.BUTTON_LEFT)) xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_LEFT);
+        dragHolding = false;
+        dragFinger = null;
+    }
+
     private void handleFingerUp(Finger finger1) {
+        if (finger1 == dragFinger) {
+            boolean wasDragging = dragHolding;
+            endDrag();
+            if (wasDragging) { lastTapUpTime = 0; return; }
+        }
         if (finger1 == longPressFinger) {
             removeCallbacks(longPressAction);
             longPressFinger = null;
@@ -257,6 +284,21 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 if (finger1.isTap() && !finger1.longPressed) {
                     if (moveCursorToTouchpoint) xServer.injectPointerMove(finger1.x, finger1.y);
                     pressPointerButtonLeft(finger1);
+                    // A double click ends the sequence; a single tap may start "double tap and drag".
+                    if (finger1.secondTap) lastTapUpTime = 0;
+                    else {
+                        lastTapUpTime = System.currentTimeMillis();
+                        lastTapRawX = finger1.rawX;
+                        lastTapRawY = finger1.rawY;
+                    }
+                }
+                break;
+            case 3:
+                if (threeFingersTapCallback != null && finger1.isTap()) {
+                    for (byte i = 0; i < MAX_FINGERS; i++) {
+                        if (fingers[i] != null && fingers[i] != finger1 && fingers[i].travelDistance() >= MAX_TAP_TRAVEL_DISTANCE) return;
+                    }
+                    threeFingersTapCallback.run();
                 }
                 break;
             case 2:
@@ -280,6 +322,17 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private void handleFingerMove(Finger finger1) {
         if (!isEnabled()) return;
         boolean skipPointerMove = false;
+
+        if (finger1 == dragFinger && numFingers == 1) {
+            if (!dragHolding && finger1.travelDistance() >= MAX_TAP_TRAVEL_DISTANCE && pointerButtonLeftEnabled &&
+                !xServer.pointer.isButtonPressed(Pointer.Button.BUTTON_LEFT)) {
+                // Double tap and drag: the button goes down where the finger landed, then the pointer follows.
+                if (moveCursorToTouchpoint) xServer.injectPointerMove(finger1.startX, finger1.startY);
+                xServer.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT);
+                dragHolding = true;
+                performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            }
+        }
 
         if (longPressFinger != null && longPressFinger.travelDistance() >= MAX_TAP_TRAVEL_DISTANCE * 2) {
             removeCallbacks(longPressAction);
@@ -371,6 +424,18 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
             renderer.setMagnifierZoom(zoom);
         }
         return true;
+    }
+
+    public void setThreeFingersTapCallback(Runnable callback) {
+        this.threeFingersTapCallback = callback;
+    }
+
+    public void setDoubleTapDrag(boolean enabled) {
+        this.doubleTapDrag = enabled;
+    }
+
+    public float getSensitivity() {
+        return sensitivity;
     }
 
     public void setLongPressRightClick(boolean enabled) {

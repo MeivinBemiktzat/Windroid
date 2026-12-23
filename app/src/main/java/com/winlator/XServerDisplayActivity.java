@@ -100,6 +100,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.concurrent.Executors;
 
 public class XServerDisplayActivity extends AppCompatActivity implements NavigationView.OnNavigationItemSelectedListener {
@@ -142,6 +143,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private com.windroid.engine.ExternalDisplay.Screen externalScreen;
     private kotlin.jvm.functions.Function0<kotlin.Unit> stopWatchingExternalDisplay;
     private com.windroid.engine.PcModeDetector pcModeDetector;
+    // Windroid: loading screen, tools actions, activity log, notification... (one per program session).
+    private com.windroid.engine.SessionController session;
+    private FrameLayout rootView;
+    private boolean pcModeActive = false;
+    private PreloaderDialog preloaderDialog;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -154,6 +160,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         applyWindroidOrientation();
 
         final PreloaderDialog preloaderDialog = new PreloaderDialog(this);
+        this.preloaderDialog = preloaderDialog;
         preferences = PreferenceManager.getDefaultSharedPreferences(this);
         boolean useAndroidClipboardOnWine = preferences.getBoolean("use_android_clipboard_on_wine", false);
         clipboardManager = useAndroidClipboardOnWine ? (ClipboardManager)getSystemService(CLIPBOARD_SERVICE) : null;
@@ -238,11 +245,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             this.dxwrapperConfig = DXWrappers.parseConfigs(dxwrapper, dxwrapperConfig);
         }
 
-        preloaderDialog.show(R.string.starting_up);
+        // Windroid programs show their own loading screen (icon, name, last load time) instead.
+        if (!isWindroidProgram()) preloaderDialog.show(R.string.starting_up);
 
         inputControlsManager = new InputControlsManager(this);
         xServer = new XServer(this, screenInfo);
         xServer.setWinHandler(winHandler);
+        if (isWindroidProgram()) session = com.windroid.engine.SessionController.create(this, container.getExtra("windroidProgramId"), container.getRootDir(), xServer);
         // Winlator hides the Wine desktop for shortcuts; Windroid programs keep it: it shows the wallpaper around the program.
         final boolean windroidProgram = isWindroidProgram();
         final boolean[] flags = {false, !windroidProgram && (shortcut != null || getIntent().hasExtra("exec_path"))};
@@ -250,15 +259,17 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             @Override
             public void onUpdateWindowContent(Window window) {
                 if (window.id == frameRatingWindowId) frameRating.update();
+                com.windroid.engine.ResourceMeterView.onWindowFrame(window.id);
             }
 
             @Override
             public void onMapWindow(Window window) {
                 if (!flags[0] && window.isRenderable() && !window.getClassName().isEmpty()) {
-                    updateCursorVisibility();
+                    runOnUiThread(() -> updateCursorVisibility());
                     preloaderDialog.closeOnUiThread();
                     flags[0] = true;
                 }
+                if (session != null) session.onWindowMapped(window);
 
                 if (flags[1] && window.attributes.isViewable() && window.isDesktopWindow()) {
                     window.attributes.setViewable(false);
@@ -282,14 +293,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 if (getIntent().getBooleanExtra(com.windroid.programs.ProgramManager.EXTRA_DOTNET, false) &&
                     !com.windroid.engine.DotNetSupport.isInstalled(this)) {
                     // .NET programs: Wine Mono is unpacked once, the first time one runs.
-                    preloaderDialog.showOnUiThread(R.string.wd_preparing_dotnet);
+                    showStartupStatus(R.string.wd_preparing_dotnet);
                     com.windroid.engine.DotNetSupport.ensureInstalled(this);
-                    preloaderDialog.showOnUiThread(R.string.starting_up);
+                    showStartupStatus(R.string.starting_up);
                 }
                 if (isDosProgram() && !com.windroid.engine.DosSupport.isInstalled(this)) {
-                    preloaderDialog.showOnUiThread(R.string.wd_preparing_dos);
+                    showStartupStatus(R.string.wd_preparing_dos);
                     com.windroid.engine.DosSupport.ensureInstalled(this);
-                    preloaderDialog.showOnUiThread(R.string.starting_up);
+                    showStartupStatus(R.string.starting_up);
                 }
                 setupWineSystemFiles();
                 extractGraphicsDriverFiles();
@@ -304,9 +315,16 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         super.attachBaseContext(LocaleHelper.setSystemLocale(newBase));
     }
 
+    /** The startup message: on the program's loading screen, or in Winlator's dialog. */
+    private void showStartupStatus(int textResId) {
+        if (session != null) session.setLoadingStatus(textResId);
+        else if (preloaderDialog != null) preloaderDialog.showOnUiThread(textResId);
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (session != null && session.onActivityResult(requestCode, resultCode, data)) return;
         if (requestCode == MainActivity.EDIT_INPUT_CONTROLS_REQUEST_CODE && resultCode == Activity.RESULT_OK) {
             if (editInputControlsCallback != null) {
                 editInputControlsCallback.run();
@@ -328,9 +346,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             if (winHandler != null && clipboardManager != null && clipboardManager.hasPrimaryClip()) {
                 ClipData primaryClip = clipboardManager.getPrimaryClip();
-                if (primaryClip != null && primaryClip.getItemCount() > 0) {
-                    winHandler.setClipboardData(primaryClip.getItemAt(0).getText().toString());
-                }
+                // Only text: an image or a link without text has no getText() (it used to crash here).
+                CharSequence text = primaryClip != null && primaryClip.getItemCount() > 0 ? primaryClip.getItemAt(0).coerceToText(this) : null;
+                if (text != null && text.length() > 0) winHandler.setClipboardData(text.toString());
             }
         }
     }
@@ -350,19 +368,36 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         ForegroundService.onPauseSession(this);
         super.onPause();
         if (environment != null && !isInPictureInPictureMode()) {
-            environment.onPause();
+            // Windroid: "keep running in the background" (per program) leaves the program working (installs, downloads).
+            boolean keepRunning = session != null && session.getOptions().getRunInBackground();
+            if (!keepRunning) environment.onPause();
             xServerView.onPause();
         }
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (session != null) session.onTrimMemory(level);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (session != null) session.onTouchEvent(event);
+        return super.dispatchTouchEvent(event);
     }
 
     @Override
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         ForegroundService.setPipMode(isInPictureInPictureMode);
+        // Windroid: the small picture-in-picture window shows only the program, without the tools.
+        if (session != null) session.onPictureInPictureChanged(isInPictureInPictureMode);
     }
 
     @Override
     protected void onDestroy() {
+        if (session != null) session.release();
         if (pcModeDetector != null) pcModeDetector.stop();
         if (gamepadMapper != null) gamepadMapper.release();
         if (stopWatchingExternalDisplay != null) stopWatchingExternalDisplay.invoke();
@@ -375,6 +410,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     public void onBackPressed() {
+        if (session != null) {
+            // Windroid programs: Back asks what to do (continue / Esc / menu / close), see SessionController.
+            if (drawerLayout.isDrawerOpen(GravityCompat.START)) drawerLayout.closeDrawers();
+            else session.onBackPressed();
+            return;
+        }
         if (environment != null) {
             if (!drawerLayout.isDrawerOpen(GravityCompat.START)) {
                 drawerLayout.openDrawer(GravityCompat.START);
@@ -453,7 +494,19 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         return preferences;
     }
 
+    /** Closes the program (tools menu, notification, Back dialog). */
+    public void requestExit() {
+        exit();
+    }
+
+    /** Opens the advanced menu (Winlator's drawer). */
+    public void openWindroidMenu() {
+        if (!drawerLayout.isDrawerOpen(GravityCompat.START)) drawerLayout.openDrawer(GravityCompat.START);
+    }
+
     private void exit() {
+        // Windroid: the activity log record (and "Run again" after a crash) before the engine goes away.
+        if (session != null) session.onSessionEnd(new Intent(getIntent()));
         winHandler.stop();
         if (environment != null) environment.stopEnvironmentComponents();
 
@@ -639,6 +692,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private void setupUI() {
         FrameLayout rootView = findViewById(R.id.FLXServerDisplay);
+        this.rootView = rootView;
         xServerView = new XServerView(this, xServer);
         final GLRenderer renderer = xServerView.getRenderer();
         renderer.setCursorVisible(false);
@@ -647,28 +701,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         renderer.setForceWindowsFullscreen(shortcut != null && shortcut.getExtra("forceFullscreen", "0").equals("1"));
 
         xServer.setRenderer(renderer);
-        boolean onExternalDisplay = false;
         android.view.Display externalDisplay = isWindroidProgram() ? com.windroid.engine.ExternalDisplay.INSTANCE.find(this) : null;
-        if (externalDisplay != null) {
-            try {
-                externalScreen = new com.windroid.engine.ExternalDisplay.Screen(this, externalDisplay);
-                externalScreen.show();
-                externalScreen.getRoot().addView(xServerView);
-                onExternalDisplay = true;
-                stopWatchingExternalDisplay = com.windroid.engine.ExternalDisplay.INSTANCE.watch(this, externalDisplay, () -> {
-                    // The second screen was disconnected: bring the program back to the phone.
-                    externalScreen.getRoot().removeView(xServerView);
-                    externalScreen = null;
-                    rootView.addView(xServerView, 0);
-                    touchpadView.setMoveCursorToTouchpoint(preferences.getBoolean("move_cursor_to_touchpoint", true));
-                    return kotlin.Unit.INSTANCE;
-                });
-            }
-            catch (RuntimeException e) {
-                externalScreen = null;
-                if (xServerView.getParent() != null) ((android.view.ViewGroup)xServerView.getParent()).removeView(xServerView);
-            }
-        }
+        boolean onExternalDisplay = externalDisplay != null && showOnExternalDisplay(externalDisplay);
         if (!onExternalDisplay) rootView.addView(xServerView);
 
         globalCursorSpeed = preferences.getFloat("cursor_speed", 1.0f);
@@ -684,6 +718,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         touchpadView.setFourFingersTapCallback(() -> {
             if (!drawerLayout.isDrawerOpen(GravityCompat.START)) drawerLayout.openDrawer(GravityCompat.START);
         });
+        if (session != null) {
+            // Three fingers: the Windows keyboard (or the tools again, when hidden); double tap and drag = drag.
+            touchpadView.setThreeFingersTapCallback(() -> session.onThreeFingerTap());
+            touchpadView.setDoubleTapDrag(true);
+        }
         rootView.addView(touchpadView);
 
         inputControlsView = new InputControlsView(this);
@@ -742,17 +781,17 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private void setupWindroidTools(FrameLayout rootView, GLRenderer renderer, boolean onExternalDisplay) {
         String[] keyButtons = getIntent().getStringArrayExtra(com.windroid.programs.ProgramManager.EXTRA_KEY_BUTTONS);
-        programOverlay = new com.windroid.engine.ProgramOverlay(this, xServer, renderer,
-            keyButtons != null ? java.util.Arrays.asList(keyButtons) : new ArrayList<>(),
-            () -> { if (!drawerLayout.isDrawerOpen(GravityCompat.START)) drawerLayout.openDrawer(GravityCompat.START); return kotlin.Unit.INSTANCE; });
-        rootView.addView(programOverlay, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        List<String> buttons = keyButtons != null ? java.util.Arrays.asList(keyButtons) : new ArrayList<>();
+        programOverlay = session.attachUi(rootView, renderer, buttons);
+        applySessionOptions();
 
         gamepadMapper = new com.windroid.engine.input.GamepadMapper(xServer,
             com.windroid.engine.input.GamepadMapper.Mode.Companion.of(getIntent().getStringExtra(com.windroid.programs.ProgramManager.EXTRA_GAMEPAD_MODE)));
 
         pcModeDetector = new com.windroid.engine.PcModeDetector(this, (active) -> {
             programOverlay.setPcMode(active);
-            if (!onExternalDisplay) touchpadView.setMoveCursorToTouchpoint(!active && preferences.getBoolean("move_cursor_to_touchpoint", true));
+            pcModeActive = active;
+            applySessionOptions();
             AppUtils.showToast(this, active ? R.string.wd_pc_mode_on : R.string.wd_pc_mode_off);
             return kotlin.Unit.INSTANCE;
         });
@@ -845,7 +884,71 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private void updateCursorVisibility() {
         ControlsProfile profile = inputControlsView.getProfile();
-        xServerView.getRenderer().setCursorVisible(profile == null || profile.isCursorVisible());
+        boolean sessionCursor = session == null || session.getOptions().getShowCursor() || pcModeActive || externalScreen != null;
+        xServerView.getRenderer().setCursorVisible(profile == null ? sessionCursor : profile.isCursorVisible());
+    }
+
+    /** Applies the program's session options (screen on, touch mode, pointer speed, cursor). */
+    public void applySessionOptions() {
+        if (session == null || touchpadView == null) return;
+        com.windroid.engine.SessionOptions options = session.getOptions();
+        session.applyKeepScreenOn();
+        globalCursorSpeed = preferences.getFloat("cursor_speed", 1.0f) * options.getPointerSpeed();
+        ControlsProfile profile = inputControlsView != null ? inputControlsView.getProfile() : null;
+        touchpadView.setSensitivity(profile != null ? profile.getCursorSpeed() * globalCursorSpeed : globalCursorSpeed);
+        // On a second screen or with a real mouse the phone is a touchpad: the cursor moves relatively.
+        boolean touchpoint = session.moveCursorToTouchpoint(preferences.getBoolean("move_cursor_to_touchpoint", true));
+        touchpadView.setMoveCursorToTouchpoint(externalScreen == null && !pcModeActive && touchpoint);
+        updateCursorVisibility();
+    }
+
+    /** Moves the program's picture to [display]; false when that failed (it stays on the phone). */
+    private boolean showOnExternalDisplay(android.view.Display display) {
+        try {
+            externalScreen = new com.windroid.engine.ExternalDisplay.Screen(this, display);
+            externalScreen.show();
+            if (xServerView.getParent() != null) ((android.view.ViewGroup)xServerView.getParent()).removeView(xServerView);
+            externalScreen.getRoot().addView(xServerView);
+            stopWatchingExternalDisplay = com.windroid.engine.ExternalDisplay.INSTANCE.watch(this, display, () -> {
+                // The second screen was disconnected: bring the program back to the phone.
+                showOnPhone();
+                return kotlin.Unit.INSTANCE;
+            });
+            return true;
+        }
+        catch (RuntimeException e) {
+            if (externalScreen != null) try { externalScreen.dismiss(); } catch (RuntimeException ignored) {}
+            externalScreen = null;
+            if (xServerView.getParent() != null) ((android.view.ViewGroup)xServerView.getParent()).removeView(xServerView);
+            return false;
+        }
+    }
+
+    private void showOnPhone() {
+        if (stopWatchingExternalDisplay != null) { stopWatchingExternalDisplay.invoke(); stopWatchingExternalDisplay = null; }
+        com.windroid.engine.ExternalDisplay.Screen screen = externalScreen;
+        externalScreen = null;
+        if (xServerView.getParent() != null) ((android.view.ViewGroup)xServerView.getParent()).removeView(xServerView);
+        if (screen != null) try { screen.dismiss(); } catch (RuntimeException ignored) {}
+        rootView.addView(xServerView, 0);
+        applySessionOptions();
+    }
+
+    /** A second screen is connected and the program is not on it yet. */
+    public boolean hasExternalDisplay() {
+        return externalScreen == null && com.windroid.engine.ExternalDisplay.INSTANCE.find(this) != null;
+    }
+
+    public boolean isOnExternalDisplay() {
+        return externalScreen != null;
+    }
+
+    /** Moves the program to the second screen, or back to the phone. */
+    public void toggleExternalDisplay() {
+        if (externalScreen != null) { showOnPhone(); return; }
+        android.view.Display display = com.windroid.engine.ExternalDisplay.INSTANCE.find(this);
+        if (display != null && rootView != null && showOnExternalDisplay(display)) applySessionOptions();
+        else if (xServerView.getParent() == null) rootView.addView(xServerView, 0);
     }
 
     private void extractGraphicsDriverFiles() {
@@ -927,6 +1030,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (session != null && session.onKeyEvent(event)) return true;
         if (gamepadMapper != null && gamepadMapper.onKeyEvent(event)) return true;
         return (!inputControlsView.onKeyEvent(event) && !winHandler.onKeyEvent(event) && xServer.keyboard.onKeyEvent(event)) ||
                (!ExternalController.isGameController(event.getDevice()) && super.dispatchKeyEvent(event));
