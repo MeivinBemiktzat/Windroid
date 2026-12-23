@@ -92,6 +92,16 @@ android {
     }
 }
 
+// settings: NOTICE.md and LICENSE are bundled so the About screen can show them offline.
+def legalAssetsDir = layout.buildDirectory.dir('generated/windroid-legal')
+tasks.register('copyLegalAssets', Copy) {
+    from(rootProject.file('NOTICE.md'))
+    from(rootProject.file('LICENSE'))
+    into(legalAssetsDir.map { it.dir('legal') })
+}
+android.sourceSets.main.assets.srcDir(legalAssetsDir)
+tasks.named('preBuild') { dependsOn 'copyLegalAssets' }
+
 dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'

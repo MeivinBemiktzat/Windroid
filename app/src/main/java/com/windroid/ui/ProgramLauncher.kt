@@ -22,6 +22,10 @@ object ProgramLauncher {
         object DeviceUnsupported : Result()
         object Missing : Result()
         data class OtherRunning(val name: String) : Result()
+        /** settings: the program is locked; ask for the PIN (AppLock.markProgramUnlocked), then start again. */
+        object NeedsPin : Result()
+        /** settings: today's time limit for the program is used up. */
+        data class TimeUp(val limitMinutes: Int) : Result()
     }
 
     /** Blocking (disk access); call from a background thread, then start the returned intent. */
@@ -35,6 +39,8 @@ object ProgramLauncher {
             return if (running.programId == program.id) Result.Started to returnToRunningIntent(context)
             else Result.OtherRunning(running.name) to null
         }
+        if (com.windroid.core.AppLock.programNeedsUnlock(context, program.id)) return Result.NeedsPin to null
+        if (com.windroid.core.TimeLimits.remainingMinutes(context, program.id) == 0) return Result.TimeUp(com.windroid.core.TimeLimits.limitMinutes(context, program.id)) to null
         val preset = presetId?.let { id -> program.presets.firstOrNull { it.id == id } }
         val intent = manager.launchIntent(program, device, preset, openFile) ?: return Result.Missing to null
         return Result.Started to intent

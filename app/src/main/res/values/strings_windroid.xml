@@ -30,6 +30,8 @@
     <string name="wd_set_accent_rose">Rose</string>
     <string name="wd_set_pure_black">Pure black in the dark theme</string>
     <string name="wd_set_pure_black_desc">A fully black background: easy on the eyes at night and saves battery on OLED screens.</string>
+    <string name="wd_set_appearance_reset">Restore the default look</string>
+    <string name="wd_set_appearance_reset_desc">Blue, normal text size, no simple mode and no high contrast.</string>
     <string name="wd_set_text_size">Text size</string>
     <string name="wd_set_text_normal">Normal</string>
     <string name="wd_set_text_large">Large</string>

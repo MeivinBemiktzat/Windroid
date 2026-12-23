@@ -40,6 +40,8 @@ import kotlinx.coroutines.withContext
 class OpenWithActivity : ComponentActivity() {
     private val choices = mutableStateOf<Pair<List<Program>, List<Program>>?>(null)
     private val message = mutableStateOf<String?>(null)
+    /** settings: a locked program asks for the PIN before it opens the file. */
+    private val pinFor = mutableStateOf<Program?>(null)
     private var fileName = ""
 
     override fun attachBaseContext(newBase: Context) {
@@ -65,6 +67,13 @@ class OpenWithActivity : ComponentActivity() {
         }
         setContent {
             WindroidTheme(AppState.loadTheme(this)) {
+                pinFor.value?.let { p ->
+                    PinPromptDialog(stringResource(R.string.wd_set_program_locked), onDismiss = { finish() }) {
+                        pinFor.value = null
+                        com.windroid.core.AppLock.markProgramUnlocked(p.id)
+                        open(manager, p, uri)
+                    }
+                }
                 message.value?.let { text ->
                     AlertDialog(
                         onDismissRequest = { finish() },
@@ -116,6 +125,8 @@ class OpenWithActivity : ComponentActivity() {
                 ProgramLauncher.Result.EngineNotReady -> message.value = getString(R.string.wd_engine_not_ready_run)
                 ProgramLauncher.Result.Missing -> message.value = getString(R.string.wd_operation_failed)
                 ProgramLauncher.Result.DeviceUnsupported -> message.value = getString(R.string.wd_device_unsupported, android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "?")
+                ProgramLauncher.Result.NeedsPin -> pinFor.value = program
+                is ProgramLauncher.Result.TimeUp -> message.value = getString(R.string.wd_set_time_up_body, com.windroid.core.TimeLimits.formatMinutes(result.limitMinutes))
             }
         }
     }

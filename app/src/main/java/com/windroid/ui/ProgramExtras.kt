@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddToHomeScreen
 import androidx.compose.material.icons.outlined.Close
@@ -70,7 +71,7 @@ fun componentLabel(id: String): String = stringResource(when (id) {
 
 /** What went wrong in the program's last run, with a fix where Windroid has one. */
 @Composable
-fun ProblemsCard(program: Program, manager: ProgramManager, onSave: (Program) -> Unit, onRun: () -> Unit) {
+fun ProblemsCard(program: Program, manager: ProgramManager, onSave: (Program) -> Unit, onRun: () -> Unit, onHelp: (String) -> Unit = {}) {
     val context = LocalContext.current
     var problems by remember(program.id) { mutableStateOf(RunReport.load(context, program.id)) }
     if (problems.isEmpty()) return
@@ -117,6 +118,12 @@ fun ProblemsCard(program: Program, manager: ProgramManager, onSave: (Program) ->
                         info = context.getString(R.string.wd_problem_fixed_lite)
                     }) { Text(stringResource(R.string.wd_problem_try_lite)) }
                 }
+            }
+            Spacer(Modifier.height(4.dp))
+            TextButton(onClick = { onHelp(HelpTopics.NOT_OPENING) }) {
+                Icon(Icons.AutoMirrored.Outlined.HelpOutline, null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.wd_set_help_not_opening_link), color = MaterialTheme.colorScheme.onErrorContainer)
             }
         }
     }

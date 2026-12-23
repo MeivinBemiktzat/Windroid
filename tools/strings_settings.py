@@ -35,6 +35,8 @@ S = {
 "wd_set_accent_rose": ("ורוד", "Rose"),
 "wd_set_pure_black": ("שחור מלא בערכה הכהה", "Pure black in the dark theme"),
 "wd_set_pure_black_desc": ("רקע שחור לגמרי: נעים בחושך וחוסך סוללה במסכי OLED.", "A fully black background: easy on the eyes at night and saves battery on OLED screens."),
+"wd_set_appearance_reset": ("חזרה למראה הרגיל", "Restore the default look"),
+"wd_set_appearance_reset_desc": ("צבע כחול, טקסט בגודל רגיל, בלי מצב פשוט ובלי ניגודיות גבוהה.", "Blue, normal text size, no simple mode and no high contrast."),
 "wd_set_text_size": ("גודל הטקסט", "Text size"),
 "wd_set_text_normal": ("רגיל", "Normal"),
 "wd_set_text_large": ("גדול", "Large"),

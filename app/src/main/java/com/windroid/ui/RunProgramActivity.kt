@@ -25,6 +25,8 @@ import kotlinx.coroutines.withContext
  */
 class RunProgramActivity : ComponentActivity() {
     private val message = mutableStateOf<String?>(null)
+    /** settings: the program is locked; the PIN dialog is shown. */
+    private val askPin = mutableStateOf(false)
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.setSystemLocale(Languages.ensureDefault(newBase)))
@@ -34,6 +36,11 @@ class RunProgramActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             WindroidTheme(AppState.loadTheme(this)) {
+                if (askPin.value) PinPromptDialog(stringResource(R.string.wd_set_program_locked), onDismiss = { finish() }) {
+                    askPin.value = false
+                    programId()?.let { com.windroid.core.AppLock.markProgramUnlocked(it) }
+                    start()
+                }
                 message.value?.let { text ->
                     AlertDialog(
                         onDismissRequest = { finish() },
@@ -44,8 +51,14 @@ class RunProgramActivity : ComponentActivity() {
                 }
             }
         }
-        val id = intent.getStringExtra(ProgramManager.EXTRA_PROGRAM_ID)
-            ?: intent.getStringExtra(EXTRA_STUB_PACKAGE)?.let { AppShortcutInstaller.programIdFromStubPackage(it) }
+        start()
+    }
+
+    private fun programId(): String? = intent.getStringExtra(ProgramManager.EXTRA_PROGRAM_ID)
+        ?: intent.getStringExtra(EXTRA_STUB_PACKAGE)?.let { AppShortcutInstaller.programIdFromStubPackage(it) }
+
+    private fun start() {
+        val id = programId()
         val manager = ProgramManager(applicationContext)
         lifecycleScope.launch {
             val (result, launch) = withContext(Dispatchers.IO) {
@@ -57,6 +70,8 @@ class RunProgramActivity : ComponentActivity() {
                 ProgramLauncher.Result.EngineNotReady -> message.value = getString(R.string.wd_engine_not_ready_run)
                 ProgramLauncher.Result.Missing -> message.value = getString(R.string.wd_program_missing)
                 ProgramLauncher.Result.DeviceUnsupported -> message.value = getString(R.string.wd_device_unsupported, android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "?")
+                ProgramLauncher.Result.NeedsPin -> askPin.value = true
+                is ProgramLauncher.Result.TimeUp -> message.value = getString(R.string.wd_set_time_up_body, com.windroid.core.TimeLimits.formatMinutes(result.limitMinutes))
             }
         }
     }
