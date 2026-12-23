@@ -141,6 +141,12 @@
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation"
             android:screenOrientation="sensorLandscape" />
 
+        <!-- Windroid: activity log (time per program, latest sessions); opened from the tools menu. -->
+        <activity android:name="com.windroid.ui.ActivityLogActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Windroid"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation|uiMode" />
+
         <activity android:name="com.winlator.ControlsEditorActivity"
             android:exported="false"
             android:theme="@style/AppThemeFullscreenDark"
