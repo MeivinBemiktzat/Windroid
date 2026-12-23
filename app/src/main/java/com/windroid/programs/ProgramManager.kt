@@ -333,6 +333,7 @@ class ProgramManager(private val context: Context) {
         val envVars = com.winlator.core.EnvVars(container.getEnvVars())
         if (program.hebrewLocale) envVars.put("LC_ALL", "he_IL.UTF-8") else envVars.put("LC_ALL", "en_US.UTF-8")
         container.setEnvVars(envVars.toString())
+        com.windroid.engine.ProgramTweaks.apply(context, program.id, container) // settings: advanced per-program settings
         container.saveData()
     }
 

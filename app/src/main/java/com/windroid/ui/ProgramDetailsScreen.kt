@@ -47,6 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.windroid.core.formatBytes
@@ -83,6 +85,7 @@ fun ProgramDetailsScreen(
     onDelete: () -> Unit,
     onSetupCompleted: (Program) -> Unit = {},
     onRunPreset: (String) -> Unit = {},
+    onHelp: (topic: String) -> Unit = {},
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     var args by remember(program.id) { mutableStateOf(program.arguments) }
@@ -100,7 +103,8 @@ fun ProgramDetailsScreen(
                     ProgramIcon(manager.repository.iconFile(program.id), 72.dp)
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(program.name, style = MaterialTheme.typography.titleLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), fontWeight = FontWeight.SemiBold)
+                        Text(program.name, style = MaterialTheme.typography.titleLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.semantics { heading() })
                         Text(program.windowsPath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -109,7 +113,8 @@ fun ProgramDetailsScreen(
                     SetupCard(program, manager, onRun, onSetupCompleted)
                 }
                 else Button(onClick = onRun, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.wd_run)) }
-                if (!program.setupPending) ProblemsCard(program, manager, onSave, onRun)
+                ProgramGateStatus(program)
+                if (!program.setupPending) ProblemsCard(program, manager, onSave, onRun, onHelp)
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (inAppList) OutlinedButton(onClick = onRemoveFromAppList) { Icon(Icons.Outlined.Apps, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.wd_remove_app_entry)) }
@@ -161,6 +166,7 @@ fun ProgramDetailsScreen(
                     trailingIcon = { if (args != program.arguments) TextButton(onClick = { onSave(program.copy(arguments = args)) }) { Text(stringResource(R.string.wd_ok)) } },
                 )
                 if (!program.setupPending) ProgramExtras(program, manager, onSave, onRunPreset)
+                ProgramAdvancedSection(program, manager, onSave)
                 Spacer(Modifier.height(20.dp))
                 OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error); Spacer(Modifier.width(6.dp))

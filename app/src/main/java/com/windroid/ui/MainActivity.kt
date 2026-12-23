@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val theme by state.theme.collectAsState()
             WindroidTheme(theme) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { WindroidApp(state, incoming, showProblems) }
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { AppLockGate { WindroidApp(state, incoming, showProblems) } }
             }
         }
     }
@@ -103,6 +103,10 @@ private object Routes {
     const val EXPLORER = "explorer"
     const val SETTINGS = "settings"
     const val STORAGE = "storage"
+    // settings: help center and about screen
+    const val HELP = "help?topic={topic}"
+    const val ABOUT = "about"
+    fun help(topic: String? = null) = if (topic == null) "help" else "help?topic=$topic"
     fun details(id: String) = "details/$id"
 }
 
@@ -133,6 +137,9 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>, showP
     var exportFor by remember { mutableStateOf<Program?>(null) }
     var fixFor by remember { mutableStateOf<Pair<Program, List<com.windroid.programs.InstalledPrograms.Candidate>>?>(null) }
     fun snack(text: String) { scope.launch { homeSnackbar.showSnackbar(text, withDismissAction = true) } }
+    // settings: a locked program waiting for the PIN / a program whose time today is used up
+    var pinToRun by remember { mutableStateOf<Pair<Program, String?>?>(null) }
+    var timeUp by remember { mutableStateOf<Pair<Program, Int>?>(null) }
 
     // Refresh whenever the screen comes back (a program may have exited, an APK been installed).
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -273,6 +280,8 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>, showP
                 ProgramLauncher.Result.EngineNotReady -> nav.navigate(Routes.SETUP)
                 ProgramLauncher.Result.Missing -> message = context.getString(R.string.wd_program_missing)
                 ProgramLauncher.Result.DeviceUnsupported -> message = context.getString(R.string.wd_device_unsupported, state.device.primaryAbi)
+                ProgramLauncher.Result.NeedsPin -> pinToRun = p to presetId
+                is ProgramLauncher.Result.TimeUp -> timeUp = p to result.limitMinutes
             }
         }
     }
@@ -291,7 +300,7 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>, showP
     val start = if (runtime == RuntimeInstaller.State.NOT_INSTALLED) Routes.SETUP else Routes.HOME
     NavHost(nav, startDestination = start, enterTransition = { fadeIn() }, exitTransition = { fadeOut() }) {
         composable(Routes.SETUP) {
-            SetupScreen(state.device) {
+            SetupScreen(state.device, onHelp = { nav.navigate(Routes.help(HelpTopics.ENGINE)) }) {
                 state.refresh()
                 nav.navigate(Routes.HOME) { popUpTo(0) }
             }
@@ -381,6 +390,7 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>, showP
                 onBack = { nav.popBackStack() },
                 onRun = { run(program) },
                 onRunPreset = { presetId -> run(program, presetId) },
+                onHelp = { topic -> nav.navigate(Routes.help(topic)) },
                 onSave = { updated -> scope.launch { withContext(Dispatchers.IO) { state.programs.repository.put(updated) }; state.refresh() } },
                 onAddToAppList = { addToAppList(program) },
                 onRemoveFromAppList = { AppShortcutInstaller.uninstall(context, program.id) },
@@ -450,8 +460,14 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>, showP
                 },
                 onAdvanced = { context.startActivity(Intent(context, com.winlator.MainActivity::class.java)) },
                 onBack = { nav.popBackStack() },
+                onHelp = { nav.navigate(Routes.help()) },
+                onAbout = { nav.navigate(Routes.ABOUT) },
             )
         }
+        composable(Routes.HELP, arguments = listOf(androidx.navigation.navArgument("topic") { nullable = true; defaultValue = null })) { entry ->
+            HelpScreen(entry.arguments?.getString("topic"), onBack = { nav.popBackStack() })
+        }
+        composable(Routes.ABOUT) { AboutScreen(state.device, onBack = { nav.popBackStack() }) }
     }
 
     if (busy) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -495,6 +511,7 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>, showP
             )
         }
     }
+    LaunchGateDialogs(pinToRun, timeUp, onDismiss = { pinToRun = null; timeUp = null }) { p, preset -> pinToRun = null; timeUp = null; run(p, preset) }
     message?.let { text ->
         AlertDialog(
             onDismissRequest = { message = null },

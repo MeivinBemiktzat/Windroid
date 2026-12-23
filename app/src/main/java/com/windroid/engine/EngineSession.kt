@@ -26,10 +26,12 @@ object EngineSession {
         val name = intent.getStringExtra(ProgramManager.EXTRA_PROGRAM_NAME) ?: ""
         stateFile(activity).writeText("$id\n${Process.myPid()}\n$name")
         if (name.isNotEmpty()) applyTaskDescription(activity, id, name)
+        UsageTracker.start(activity, id)
     }
 
     @JvmStatic
     fun onExit(context: Context) {
+        UsageTracker.stop(context)
         stateFile(context).delete()
     }
 
