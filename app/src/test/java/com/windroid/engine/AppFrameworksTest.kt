@@ -40,3 +40,17 @@ class AppFrameworksTest {
         assertEquals(AppFrameworks.Framework.NONE, AppFrameworks.detect(app("readme.txt")))
     }
 }
+
+class CompatProfilesAssetTest {
+    @Test fun everyKeyButtonOfTheProfilesParses() {
+        val json = java.io.File("src/main/assets/windroid/compat_profiles.json").readText()
+        val profiles = org.json.JSONObject(json).getJSONArray("profiles")
+        for (i in 0 until profiles.length()) {
+            val keys = profiles.getJSONObject(i).getJSONObject("settings").optJSONArray("keyButtons") ?: continue
+            for (k in 0 until keys.length()) {
+                val text = keys.getString(k)
+                assertTrue("$text", com.windroid.engine.input.KeyCombo.parse(text) != null)
+            }
+        }
+    }
+}

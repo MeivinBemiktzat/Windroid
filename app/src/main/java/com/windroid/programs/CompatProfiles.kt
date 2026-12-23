@@ -62,6 +62,8 @@ class CompatProfiles(json: String) {
             if (s.has("components")) p = p.copy(components = p.components + strings(s.getJSONArray("components")))
             if (s.has("fileTypes")) p = p.copy(fileTypes = (p.fileTypes + strings(s.getJSONArray("fileTypes"))).distinct())
             if (s.has("keyButtons")) p = p.copy(keyButtons = (p.keyButtons + strings(s.getJSONArray("keyButtons"))).distinct())
+            if (s.has("orientation")) p = p.copy(orientation = s.getString("orientation"))
+            if (s.has("gamepadMode")) p = p.copy(gamepadMode = s.getString("gamepadMode"))
         }
         return p.copy(profileId = matched.firstOrNull()?.id ?: p.profileId)
     }
