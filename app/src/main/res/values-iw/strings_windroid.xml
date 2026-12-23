@@ -54,7 +54,7 @@
     <string name="wd_ses_memory_low">הזיכרון במכשיר כמעט מלא. כדאי לשמור את העבודה ולסגור אפליקציות אחרות.</string>
     <string name="wd_ses_kb_hebrew">שפת המקלדת: עברית (הקשה למעבר לאנגלית)</string>
     <string name="wd_ses_kb_english">שפת המקלדת: אנגלית (הקשה למעבר לעברית)</string>
-    <string name="wd_ses_meter_fps">%1$d פריימים לשנייה</string>
+    <string name="wd_ses_meter_fps">%1$d FPS</string>
     <string name="wd_ses_meter_battery">סוללה %1$d%%</string>
     <string name="wd_ses_channel_running">תוכנה פועלת</string>
     <string name="wd_ses_channel_ended">תוכנה שנסגרה באופן לא צפוי</string>

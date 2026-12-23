@@ -173,6 +173,13 @@ class SessionController private constructor(
         }
     }
 
+    fun onPictureInPictureChanged(inPip: Boolean) {
+        val visibility = if (inPip) View.GONE else View.VISIBLE
+        overlay?.visibility = visibility
+        circles?.visibility = visibility
+        if (inPip) overlay?.hideKeyboard()
+    }
+
     // ── Input ──────────────────────────────────────────────────────────────────
 
     fun onTouchEvent(event: MotionEvent) { circles?.track(event) }

@@ -69,7 +69,7 @@ S = {
 "wd_ses_kb_english": ("שפת המקלדת: אנגלית (הקשה למעבר לעברית)", "Keyboard language: English (tap for Hebrew)"),
 
 # Resource meter
-"wd_ses_meter_fps": ("%1$d פריימים לשנייה", "%1$d FPS"),
+"wd_ses_meter_fps": ("%1$d FPS", "%1$d FPS"),
 "wd_ses_meter_battery": ("סוללה %1$d%%", "Battery %1$d%%"),
 
 # Notifications

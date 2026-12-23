@@ -391,6 +391,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         ForegroundService.setPipMode(isInPictureInPictureMode);
+        // Windroid: the small picture-in-picture window shows only the program, without the tools.
+        if (session != null) session.onPictureInPictureChanged(isInPictureInPictureMode);
     }
 
     @Override
