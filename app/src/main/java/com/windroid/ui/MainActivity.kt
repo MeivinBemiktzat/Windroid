@@ -15,6 +15,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -100,6 +102,7 @@ private object Routes {
     const val DETAILS = "details/{id}"
     const val EXPLORER = "explorer"
     const val SETTINGS = "settings"
+    const val STORAGE = "storage"
     fun details(id: String) = "details/$id"
 }
 
@@ -120,6 +123,16 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>, showP
     var askInstallPermission by remember { mutableStateOf(false) }
     var explorerStart by remember { mutableStateOf<File?>(null) }
     var grantedTrees by remember { mutableStateOf(persistedTrees(context)) }
+    val library by state.library.collectAsState()
+    val missing by state.missing.collectAsState()
+    val storage by state.storage.collectAsState()
+    val deleting by state.deleting.collectAsState()
+    val homeSnackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    /** A long task with a visible progress text (extracting, exporting, importing). */
+    var progressText by remember { mutableStateOf<String?>(null) }
+    var exportFor by remember { mutableStateOf<Program?>(null) }
+    var fixFor by remember { mutableStateOf<Pair<Program, List<com.windroid.programs.InstalledPrograms.Candidate>>?>(null) }
+    fun snack(text: String) { scope.launch { homeSnackbar.showSnackbar(text, withDismissAction = true) } }
 
     // Refresh whenever the screen comes back (a program may have exited, an APK been installed).
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -132,6 +145,44 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>, showP
             val result = withContext(Dispatchers.IO) { runCatching(make) }
             busy = false
             result.onSuccess(::startAdd).onFailure { message = context.getString(R.string.wd_operation_failed) }
+        }
+    }
+    fun startArchive(uri: Uri) {
+        progressText = context.getString(R.string.wd_lib_extracting, 0)
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { PendingAdd.archive(context, uri) { p -> progressText = context.getString(R.string.wd_lib_extracting, p) } }
+            }
+            progressText = null
+            result.onSuccess(::startAdd).onFailure { message = archiveError(context, it) }
+        }
+    }
+    fun importPackage(uri: Uri) {
+        progressText = context.getString(R.string.wd_lib_importing, 0)
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { state.programs.importPackage(uri) { p -> progressText = context.getString(R.string.wd_lib_importing, p) } }
+            }
+            progressText = null
+            state.refresh()
+            result.onSuccess { p ->
+                snack(context.getString(R.string.wd_lib_import_done, p.name))
+                nav.navigate(Routes.details(p.id)) { popUpTo(Routes.HOME) }
+            }.onFailure { message = context.getString(R.string.wd_lib_import_failed, packageError(context, it)) }
+        }
+    }
+    /** Opens a picked or shared file the right way: archive, Windroid package or program. */
+    fun openIncoming(uri: Uri) {
+        busy = true
+        scope.launch {
+            val kind = withContext(Dispatchers.IO) { IncomingKind.detect(context, state.programs, uri) }
+            busy = false
+            when (kind) {
+                IncomingKind.PACKAGE -> importPackage(uri)
+                IncomingKind.ARCHIVE -> startArchive(uri)
+                IncomingKind.RAR -> message = context.getString(R.string.wd_lib_archive_rar)
+                IncomingKind.PROGRAM -> startAdd(PendingAdd.file(uri))
+            }
         }
     }
 
@@ -148,12 +199,58 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>, showP
         val uri = incomingUri ?: return@LaunchedEffect
         if (runtime != RuntimeInstaller.State.READY) return@LaunchedEffect
         incoming.value = null
-        val name = uri.lastPathSegment?.lowercase() ?: ""
-        if (name.endsWith(".zip")) startAddBlocking { PendingAdd.zip(context, uri) } else startAdd(PendingAdd.file(uri))
+        openIncoming(uri)
     }
 
     val pickExe = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) startAdd(PendingAdd.file(uri)) }
-    val pickZip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) startAddBlocking { PendingAdd.zip(context, uri) } }
+    val pickZip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) openIncoming(uri) }
+    val pickPackage = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) importPackage(uri) }
+    val exportDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val p = exportFor
+        exportFor = null
+        if (uri != null && p != null) {
+            progressText = context.getString(R.string.wd_lib_exporting, p.name, 0)
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { state.programs.exportPackage(p, uri) { pct -> progressText = context.getString(R.string.wd_lib_exporting, p.name, pct) } }
+                }
+                progressText = null
+                result.onSuccess { message = context.getString(R.string.wd_lib_export_done, it) + "\n\n" + context.getString(R.string.wd_lib_export_note) }
+                    .onFailure {
+                        withContext(Dispatchers.IO) { runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) } }
+                        message = context.getString(R.string.wd_lib_export_failed, packageError(context, it))
+                    }
+            }
+        }
+    }
+    val backupDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val all = state.programs.repository.all()
+                    val json = com.windroid.programs.ProgramPackage.backup(all, state.programs.library.load())
+                    context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toString(2).toByteArray()) }
+                    all.size
+                }
+            }
+            message = result.fold({ context.getString(R.string.wd_lib_backup_done, it) }, { context.getString(R.string.wd_lib_backup_failed) })
+        }
+    }
+    val restoreDoc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = context.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+                    com.windroid.programs.ProgramPackage.restore(org.json.JSONObject(text), state.programs.repository.all(), state.programs.library.load())
+                }
+            }
+            result.onSuccess { r ->
+                state.applyLibrary(r.restored, r.library)
+                message = context.getString(R.string.wd_lib_restore_done, r.restored.size) +
+                    (if (r.notFound > 0) "\n\n" + context.getString(R.string.wd_lib_restore_missing, r.notFound) else "")
+            }.onFailure { message = context.getString(R.string.wd_lib_restore_failed) }
+        }
+    }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -208,11 +305,56 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>, showP
                 onDetails = { nav.navigate(Routes.details(it.id)) },
                 onPickExe = { pickExe.launch(arrayOf("*/*")) },
                 onPickFolder = { pickFolder.launch(null) },
-                onPickZip = { pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) },
+                onPickZip = { pickZip.launch(arrayOf("*/*")) },
                 onExplorer = { explorerStart = null; nav.navigate(Routes.EXPLORER) },
                 onSettings = { nav.navigate(Routes.SETTINGS) },
                 onInstallRuntime = { nav.navigate(Routes.SETUP) },
                 onReturnToRunning = { context.startActivity(ProgramLauncher.returnToRunningIntent(context)) },
+                library = library, missing = missing, sizes = storage.mapValues { it.value.total },
+                appEntries = appEntries, deleting = deleting, snackbar = homeSnackbar,
+                actions = LibraryActions(
+                    onSort = state::setSort,
+                    onView = state::setView,
+                    onFavorite = state::toggleFavorite,
+                    onRename = state::rename,
+                    onNote = state::setNote,
+                    onCategory = state::setCategory,
+                    onDuplicate = { p ->
+                        state.duplicate(p) { copy ->
+                            snack(if (copy != null) context.getString(R.string.wd_lib_duplicate_done, copy.name) else context.getString(R.string.wd_lib_duplicate_failed))
+                        }
+                    },
+                    onDelete = state::requestDelete,
+                    onUndoDelete = state::undoDelete,
+                    onCommitDelete = state::commitDelete,
+                    onPin = { p ->
+                        if (ProgramLauncher.pinShortcut(context, state.programs, p)) snack(context.getString(R.string.wd_lib_pinned))
+                        else message = context.getString(R.string.pin_shortcut_not_supported)
+                    },
+                    onAddToAppList = { addToAppList(it) },
+                    onExport = { p ->
+                        exportFor = p
+                        exportDoc.launch(p.name.replace(Regex("[\\\\/:*?\"<>|]"), "_") + "." + com.windroid.programs.ProgramPackage.EXTENSION)
+                    },
+                    onFixMissing = { p ->
+                        scope.launch {
+                            val candidates = withContext(Dispatchers.IO) { runCatching { state.programs.installedCandidates(p) }.getOrDefault(emptyList()) }
+                            fixFor = p to candidates
+                        }
+                    },
+                    onImportPackage = { pickPackage.launch(arrayOf("*/*")) },
+                    onBackup = { backupDoc.launch("windroid-library.json") },
+                    onRestore = { restoreDoc.launch(arrayOf("application/json", "text/*", "*/*")) },
+                    onStorage = { nav.navigate(Routes.STORAGE) { launchSingleTop = true } },
+                    onRefresh = {
+                        state.refresh()
+                        scope.launch {
+                            val count = withContext(Dispatchers.IO) { state.programs.repository.all().count { !File(it.unixPath).isFile } }
+                            snack(if (count == 0) context.getString(R.string.wd_lib_refresh_ok) else context.getString(R.string.wd_lib_refresh_missing, count))
+                        }
+                    },
+                    onDismissHint = state::dismissHint,
+                ),
             )
         }
         composable(Routes.ADD) {
@@ -253,12 +395,9 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>, showP
                     if (id in appEntries) addToAppList(updated)
                 },
                 onDelete = {
-                    if (id in appEntries) AppShortcutInstaller.uninstall(context, id)
-                    scope.launch {
-                        withContext(Dispatchers.IO) { state.programs.remove(program) }
-                        state.refresh()
-                        nav.popBackStack(Routes.HOME, false)
-                    }
+                    // Deleted after the "undo" snackbar on the home screen (AppState.requestDelete).
+                    state.requestDelete(program)
+                    nav.popBackStack(Routes.HOME, false)
                 },
             )
         }
@@ -287,6 +426,16 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>, showP
                 onBack = { nav.popBackStack() },
             )
         }
+        composable(Routes.STORAGE) {
+            StorageScreen(
+                programs = programs, storage = storage, running = running,
+                iconFile = { state.programs.repository.iconFile(it.id) },
+                appCacheSize = { withContext(Dispatchers.IO) { state.appCacheItems().sumOf { com.windroid.programs.StorageCleaner.sizeOf(it) } } },
+                onMeasure = { done -> state.computeStorage(done) },
+                onClean = { ids, appCache -> state.clean(ids, appCache) },
+                onBack = { nav.popBackStack() },
+            )
+        }
         composable(Routes.SETTINGS) {
             SettingsScreen(
                 theme = theme, hebrew = Languages.isHebrew(context), device = state.device,
@@ -306,6 +455,46 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>, showP
     }
 
     if (busy) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    progressText?.let { text ->
+        AlertDialog(
+            onDismissRequest = {},
+            properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            text = {
+                androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator()
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(16.dp))
+                    Text(text)
+                }
+            },
+            confirmButton = {},
+        )
+    }
+    fixFor?.let { (p, candidates) ->
+        if (candidates.isEmpty()) {
+            AlertDialog(
+                onDismissRequest = { fixFor = null },
+                title = { Text(stringResource(R.string.wd_lib_fix_title, p.name)) },
+                text = { Text(stringResource(R.string.wd_lib_fix_none)) },
+                confirmButton = { TextButton(onClick = { fixFor = null; state.requestDelete(p) }) { Text(stringResource(R.string.wd_lib_menu_delete), color = MaterialTheme.colorScheme.error) } },
+                dismissButton = { TextButton(onClick = { fixFor = null }) { Text(stringResource(R.string.wd_lib_close)) } },
+            )
+        } else {
+            ChoiceDialog(
+                title = stringResource(R.string.wd_lib_fix_title, p.name), body = stringResource(R.string.wd_lib_fix_body),
+                items = candidates, label = { it.label }, detail = { it.windowsPath },
+                onDismiss = { fixFor = null },
+                onChoose = { c ->
+                    scope.launch {
+                        val updated = withContext(Dispatchers.IO) { runCatching { state.programs.completeSetup(p, c) }.getOrNull() }
+                        state.refresh()
+                        if (updated != null) snack(context.getString(R.string.wd_lib_fix_done, c.windowsPath))
+                        else message = context.getString(R.string.wd_operation_failed)
+                    }
+                },
+                extra = { TextButton(onClick = { fixFor = null; state.requestDelete(p) }) { Text(stringResource(R.string.wd_lib_menu_delete), color = MaterialTheme.colorScheme.error) } },
+            )
+        }
+    }
     message?.let { text ->
         AlertDialog(
             onDismissRequest = { message = null },
@@ -330,3 +519,50 @@ private fun WindroidApp(state: AppState, incoming: MutableStateFlow<Uri?>, showP
 
 private fun persistedTrees(context: Context): List<Uri> =
     context.contentResolver.persistedUriPermissions.filter { it.isWritePermission && android.provider.DocumentsContract.isTreeUri(it.uri) }.map { it.uri }
+
+/** Text for an archive that could not be extracted. */
+internal fun archiveError(context: Context, e: Throwable): String {
+    val reason = (e as? com.windroid.programs.ArchiveImport.ArchiveException)?.reason
+    return when (reason) {
+        com.windroid.programs.ArchiveImport.Reason.RAR -> context.getString(R.string.wd_lib_archive_rar)
+        com.windroid.programs.ArchiveImport.Reason.UNSUPPORTED -> context.getString(R.string.wd_lib_archive_unsupported)
+        com.windroid.programs.ArchiveImport.Reason.ENCRYPTED -> context.getString(R.string.wd_lib_archive_encrypted)
+        com.windroid.programs.ArchiveImport.Reason.NO_SPACE -> context.getString(R.string.wd_lib_archive_no_space)
+        com.windroid.programs.ArchiveImport.Reason.EMPTY -> context.getString(R.string.wd_lib_archive_empty)
+        else -> context.getString(R.string.wd_lib_archive_corrupt)
+    }.let { context.getString(R.string.wd_lib_archive_failed, it) }
+}
+
+/** Text for a package that could not be exported or imported. */
+internal fun packageError(context: Context, e: Throwable): String {
+    val reason = (e as? com.windroid.programs.ProgramPackage.PackageException)?.reason
+    return context.getString(when (reason) {
+        com.windroid.programs.ProgramPackage.PackageException.Reason.NOT_A_PACKAGE -> R.string.wd_lib_pkg_not_package
+        com.windroid.programs.ProgramPackage.PackageException.Reason.NEWER_FORMAT -> R.string.wd_lib_pkg_newer
+        com.windroid.programs.ProgramPackage.PackageException.Reason.NO_FOLDER -> R.string.wd_lib_pkg_no_folder
+        com.windroid.programs.ProgramPackage.PackageException.Reason.NO_SPACE -> R.string.wd_lib_pkg_no_space
+        else -> R.string.wd_lib_pkg_failed
+    })
+}
+
+/** What a file opened from another app (or picked as an archive) is. */
+internal enum class IncomingKind {
+    PROGRAM, ARCHIVE, PACKAGE, RAR;
+
+    companion object {
+        /** Blocking: looks at the file's first bytes, then its name. */
+        fun detect(context: Context, manager: com.windroid.programs.ProgramManager, uri: Uri): IncomingKind {
+            val name = manager.documentName(uri) ?: uri.lastPathSegment ?: ""
+            val header = runCatching { context.contentResolver.openInputStream(uri)?.use { com.windroid.programs.ArchiveImport.readHeader(it) } }.getOrNull() ?: ByteArray(0)
+            if (com.windroid.programs.ArchiveImport.isPackageHeader(header)) return PACKAGE
+            // A program file is never treated as an archive, even if its name says so.
+            if (header.size >= 2 && header[0] == 'M'.code.toByte() && header[1] == 'Z'.code.toByte()) return PROGRAM
+            return when (com.windroid.programs.ArchiveImport.detect(header, name)) {
+                com.windroid.programs.ArchiveImport.Format.RAR -> RAR
+                com.windroid.programs.ArchiveImport.Format.UNKNOWN -> PROGRAM
+                com.windroid.programs.ArchiveImport.Format.ZIP -> if (name.endsWith(".windroid", true)) PACKAGE else ARCHIVE
+                else -> ARCHIVE
+            }
+        }
+    }
+}

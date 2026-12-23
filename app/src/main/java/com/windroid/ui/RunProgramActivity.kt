@@ -52,7 +52,12 @@ class RunProgramActivity : ComponentActivity() {
                 ProgramLauncher.prepare(applicationContext, manager, id?.let { manager.repository.get(it) }, intent.getStringExtra(ProgramManager.EXTRA_PRESET_ID))
             }
             when (result) {
-                is ProgramLauncher.Result.Started -> { launch?.let { startActivity(it) }; finish() }
+                is ProgramLauncher.Result.Started -> {
+                    launch?.let { startActivity(it) }
+                    // "Recent" shortcuts and the home-screen widget follow the launch.
+                    Thread { runCatching { com.windroid.launcher.LibraryShortcuts.update(applicationContext) } }.start()
+                    finish()
+                }
                 is ProgramLauncher.Result.OtherRunning -> message.value = getString(R.string.wd_another_running_body, result.name)
                 ProgramLauncher.Result.EngineNotReady -> message.value = getString(R.string.wd_engine_not_ready_run)
                 ProgramLauncher.Result.Missing -> message.value = getString(R.string.wd_program_missing)
