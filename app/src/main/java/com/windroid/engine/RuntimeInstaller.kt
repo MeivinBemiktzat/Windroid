@@ -30,18 +30,51 @@ object RuntimeInstaller {
         return State.READY
     }
 
+    /** What the installer is doing now (shown on the setup screen). */
+    enum class Step { RUNTIME, ADDITIONS, DONE }
+
+    /** Why the last install failed, for a clear message. */
+    enum class Failure { NO_SPACE, EXTRACT }
+
+    @Volatile var lastFailure: Failure? = null
+        private set
+
+    const val LOG_FILE = "setup-log.txt"
+
     /** Blocking. [onProgress] receives 0..100. Returns false if extraction failed (e.g. no free space). */
-    fun install(context: Context, onProgress: (Int) -> Unit): Boolean {
+    fun install(context: Context, onProgress: (Int) -> Unit): Boolean = install(context, onProgress) {}
+
+    fun install(context: Context, onProgress: (Int) -> Unit, onStep: (Step) -> Unit): Boolean {
+        lastFailure = null
+        val started = System.currentTimeMillis()
         val rootFS = RootFS.find(context)
         val needsRootFs = !rootFS.isValid || rootFS.version < RootFSInstaller.LATEST_VERSION
-        if (needsRootFs) {
-            val ok = RootFSInstaller.installBlocking(context) { onProgress((it * 0.97f).toInt()) }
-            if (!ok) return false
-        }
-        val ok = installOverlay(context, rootFS.rootDir)
-        onProgress(100)
+        val freeBefore = freeSpace(context)
+        val ok = runCatching {
+            if (needsRootFs) {
+                onStep(Step.RUNTIME)
+                if (!RootFSInstaller.installBlocking(context) { onProgress((it * 0.97f).toInt()) }) return@runCatching false
+            }
+            onStep(Step.ADDITIONS)
+            installOverlay(context, rootFS.rootDir)
+        }.getOrDefault(false)
+        if (ok) { onStep(Step.DONE); onProgress(100) }
+        else lastFailure = if (freeSpace(context) < 64L * 1024 * 1024 || freeBefore < REQUIRED_SPACE_BYTES) Failure.NO_SPACE else Failure.EXTRACT
+        log(context, "install ${if (ok) "ok" else "FAILED ($lastFailure)"}: runtime=${if (needsRootFs) "extracted" else "kept"}, " +
+            "free before=${freeBefore / (1024 * 1024)} MB, after=${freeSpace(context) / (1024 * 1024)} MB, ${(System.currentTimeMillis() - started) / 1000} s")
         return ok
     }
+
+    /** Appends a line to the setup log (kept small; included in diagnostics). */
+    fun log(context: Context, line: String) {
+        runCatching {
+            val f = File(context.filesDir, LOG_FILE)
+            if (f.length() > 64 * 1024) f.delete()
+            f.appendText(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date()) + " " + line + "\n")
+        }
+    }
+
+    fun hasEnoughSpace(context: Context): Boolean = state(context) != State.NOT_INSTALLED || freeSpace(context) >= REQUIRED_SPACE_BYTES
 
     /** Extracts Windroid's additions (fonts with Hebrew, he_IL locale) over the runtime. */
     private fun installOverlay(context: Context, rootDir: File): Boolean {
